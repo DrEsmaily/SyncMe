@@ -35,12 +35,12 @@ class ResumableUpdateDownloadTest {
                 return count
             }
         }
-        val first = FakeConnection(200, interrupted, mapOf("Content-Length" to "10"))
+        val first = FakeHttpsURLConnection(200, interrupted, mapOf("Content-Length" to "10"))
         val downloader = ResumableUpdateDownload(folder) { first }
         expectFailure { downloader.transfer(release) {} }
         assertThat(downloader.file(release).readBytes()).isEqualTo(bytes.copyOf(4))
         assertThat(first.disconnected).isTrue()
-        val second = FakeConnection(206, ByteArrayInputStream(bytes.copyOfRange(4, 10)),
+        val second = FakeHttpsURLConnection(206, ByteArrayInputStream(bytes.copyOfRange(4, 10)),
             mapOf("Content-Range" to "bytes 4-9/10", "Content-Length" to "6"))
         val recreated = ResumableUpdateDownload(folder) { second }
         recreated.transfer(release) {}
@@ -53,8 +53,8 @@ class ResumableUpdateDownloadTest {
     fun `GitHub release asset redirect to objects githubusercontent forwards range and rejects untrusted redirect hosts`() = runTest {
         val folder = temporary.newFolder()
         val cdnUrl = "https://objects.githubusercontent.com/github-production-release-asset/SyncMe.apk"
-        val redirect = FakeConnection(302, ByteArrayInputStream(byteArrayOf()), mapOf("Location" to cdnUrl))
-        val cdn = FakeConnection(206, ByteArrayInputStream(bytes.copyOfRange(4, 10)),
+        val redirect = FakeHttpsURLConnection(302, ByteArrayInputStream(byteArrayOf()), mapOf("Location" to cdnUrl))
+        val cdn = FakeHttpsURLConnection(206, ByteArrayInputStream(bytes.copyOfRange(4, 10)),
             mapOf("Content-Range" to "bytes 4-9/10", "Content-Length" to "6"))
         val downloader = ResumableUpdateDownload(folder) { url ->
             if (url == cdnUrl) cdn else redirect
@@ -65,15 +65,15 @@ class ResumableUpdateDownloadTest {
         assertThat(cdn.getRequestProperty("Range")).isEqualTo("bytes=4-")
         assertThat(downloader.file(release).readBytes()).isEqualTo(bytes)
 
-        val evilRedirect = FakeConnection(302, ByteArrayInputStream(byteArrayOf()), mapOf("Location" to "https://evil.example.org/SyncMe.apk"))
-        val httpDowngrade = FakeConnection(302, ByteArrayInputStream(byteArrayOf()), mapOf("Location" to "http://objects.githubusercontent.com/SyncMe.apk"))
+        val evilRedirect = FakeHttpsURLConnection(302, ByteArrayInputStream(byteArrayOf()), mapOf("Location" to "https://evil.example.org/SyncMe.apk"))
+        val httpDowngrade = FakeHttpsURLConnection(302, ByteArrayInputStream(byteArrayOf()), mapOf("Location" to "http://objects.githubusercontent.com/SyncMe.apk"))
         expectFailure { ResumableUpdateDownload(temporary.newFolder()) { evilRedirect }.transfer(release) {} }
         expectFailure { ResumableUpdateDownload(temporary.newFolder()) { httpDowngrade }.transfer(release) {} }
     }
 
     @Test
     fun `server ignoring range replaces the partial file instead of duplicating bytes`() = runTest {
-        val connection = FakeConnection(200, ByteArrayInputStream(bytes), mapOf("Content-Length" to "10"))
+        val connection = FakeHttpsURLConnection(200, ByteArrayInputStream(bytes), mapOf("Content-Length" to "10"))
         val downloader = ResumableUpdateDownload(temporary.newFolder()) { connection }
         downloader.file(release).writeBytes(bytes.copyOf(4))
         downloader.transfer(release) {}
@@ -83,7 +83,7 @@ class ResumableUpdateDownloadTest {
     @Test
     fun `wrong range or changed total cannot append to an existing prefix`() = runTest {
         for (range in listOf("bytes 0-9/10", "bytes 4-9/11", "invalid")) {
-            val connection = FakeConnection(206, ByteArrayInputStream(bytes), mapOf("Content-Range" to range))
+            val connection = FakeHttpsURLConnection(206, ByteArrayInputStream(bytes), mapOf("Content-Range" to range))
             val downloader = ResumableUpdateDownload(temporary.newFolder()) { connection }
             downloader.file(release).writeBytes(bytes.copyOf(4))
             expectFailure { downloader.transfer(release) {} }
@@ -93,7 +93,7 @@ class ResumableUpdateDownloadTest {
 
     @Test
     fun `oversized response is rejected and cannot exceed metadata size`() = runTest {
-        val connection = FakeConnection(200, ByteArrayInputStream(bytes + bytes))
+        val connection = FakeHttpsURLConnection(200, ByteArrayInputStream(bytes + bytes))
         val downloader = ResumableUpdateDownload(temporary.newFolder()) { connection }
         expectFailure { downloader.transfer(release) {} }
         assertThat(downloader.file(release).length()).isAtMost(release.size)
@@ -101,7 +101,7 @@ class ResumableUpdateDownloadTest {
 
     @Test
     fun `error responses preserve downloaded bytes for a later retry`() = runTest {
-        val connection = FakeConnection(503, ByteArrayInputStream(byteArrayOf()))
+        val connection = FakeHttpsURLConnection(503, ByteArrayInputStream(byteArrayOf()))
         val downloader = ResumableUpdateDownload(temporary.newFolder()) { connection }
         downloader.file(release).writeBytes(bytes.copyOf(4))
         expectFailure { downloader.transfer(release) {} }
@@ -133,7 +133,7 @@ class ResumableUpdateDownloadTest {
         assertThat(failed).isTrue()
     }
 
-    private class FakeConnection(
+    private class FakeHttpsURLConnection(
         private val status: Int,
         private val stream: InputStream,
         private val headers: Map<String, String> = emptyMap(),

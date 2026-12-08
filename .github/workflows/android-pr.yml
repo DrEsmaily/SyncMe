@@ -26,10 +26,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6
         with:
           cache-read-only: true
-      - name: Run SyncMe unit and license test suites
+      - name: Run SyncMe architectural, license, and unit test suites
         run: >-
           ./gradlew
-          :tests:konsist:testDebugUnitTest --tests "io.element.android.tests.konsist.KonsistLicenseTest"
+          :tests:konsist:testDebugUnitTest
           :libraries:rustls-tls:testDebugUnitTest
           :libraries:dateformatter:impl:testDebugUnitTest
           :libraries:mediaupload:impl:testDebugUnitTest

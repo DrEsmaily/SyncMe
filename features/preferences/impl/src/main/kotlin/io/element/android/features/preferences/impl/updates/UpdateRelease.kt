@@ -7,8 +7,8 @@ package io.element.android.features.preferences.impl.updates
 import io.element.android.features.preferences.impl.BuildConfig
 import org.json.JSONObject
 
-internal const val GITHUB_LATEST_RELEASE_API = "https://api.github.com/repos/DrEsmaily/Syncme/releases/latest"
-internal const val GITHUB_RELEASE_DOWNLOAD_PREFIX = "https://github.com/DrEsmaily/Syncme/releases/download/"
+internal const val GITHUB_LATEST_RELEASE_API = "https://api.github.com/repos/DrEsmaily/SyncMe/releases/latest"
+internal const val GITHUB_RELEASE_DOWNLOAD_PREFIX = "https://github.com/DrEsmaily/SyncMe/releases/download/"
 internal const val MAX_RELEASE_METADATA_BYTES = 262144
 
 internal fun activeUpdateMetadataUrl(): String =
@@ -19,7 +19,7 @@ internal fun activeAllowedApkPrefix(): String =
 
 internal fun requireAllowedDownloadUrl(url: String, allowedPrefix: String = activeAllowedApkPrefix()) {
     require(allowedPrefix.startsWith("https://"))
-    require(url.startsWith("https://") && url.startsWith(allowedPrefix))
+    require(url.startsWith("https://") && url.regionMatches(0, allowedPrefix, 0, allowedPrefix.length, ignoreCase = true))
     require(url.endsWith(".apk") && !url.endsWith("-UNSIGNED.apk", ignoreCase = true))
     require(!url.contains('?') && !url.contains('#') && !url.contains('\\') && !url.contains(' ') && !url.contains(".."))
 }

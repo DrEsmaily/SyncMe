@@ -1,6 +1,6 @@
 # Install SyncMe on Android
 
-Get SyncMe from the [official Releases page](https://github.com/DrEsmaily/Syncme/releases).
+Get SyncMe from the [official Releases page](https://github.com/DrEsmaily/SyncMe/releases).
 Download the signed APK listed under **Assets**, not the source archive or an
 unsigned Actions artifact. An APK marked ARM64 requires a device that supports
 `arm64-v8a`. The app supports Android 7.0 (API 24) and later.

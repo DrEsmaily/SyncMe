@@ -1,7 +1,15 @@
 # Changelog
 
 All notable changes to **SyncMe for Android** are documented in this file.
-Official signed ARM64 packages and exact build-source archives are published on [GitHub Releases](https://github.com/DrEsmaily/Syncme/releases).
+Official signed ARM64 packages and exact build-source archives are published on [GitHub Releases](https://github.com/DrEsmaily/SyncMe/releases).
+
+## [1.5.5] - Build 287 (2026-12-08)
+
+### Changed
+- **Direct GitHub Releases updater:** Query the official `DrEsmaily/SyncMe` latest stable GitHub Release directly with verified SHA-256 digest, asset size, package identity, monotonic `versionCode`, signing-certificate verification, and resumable `objects.githubusercontent.com` CDN transfers (no custom update server hardcoded in public builds).
+- **Unified package identity:** Standardize base Android `applicationId` on `io.syncme.app` (`io.syncme.app.syncmerelease` for production releases; requires a one-time clean install when migrating from an earlier package identifier).
+- **Diagnostics security & lifecycle hardening:** Authorize `MainActivity` diagnostic dialogs via single-use 256-bit `SecureRandom` in-process capability tokens and guard `AlertDialog` presentation against destroyed/finishing Activity states.
+- **Branding & architectural consistency:** Align `ApplicationConfig` (`SyncMe`), cobalt notification accent (`#FF1D4ED8`), Gradle root project naming (`SyncMe`), Fastlane metadata, AGPLv3 file headers, and full architectural/unit test verification in CI.
 
 ## [1.5.4] - Build 286 (2026-12-08)
 

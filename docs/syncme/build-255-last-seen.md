@@ -1,6 +1,6 @@
 # SyncMe 1.1.0 — Build 255
 
-> Historical notes only. This build is not distributed by this repository. For a supported signed APK, see [Releases](https://github.com/DrEsmaily/Syncme/releases).
+> Historical notes only. This build is not distributed by this repository. For a supported signed APK, see [Releases](https://github.com/DrEsmaily/SyncMe/releases).
 SyncMe 1.1.0 (Build 255) adds hour-level last-seen labels and a long-time-ago label after one year. It builds on the verified SyncMe 1.0.0 (Build 254) source, including the settings cleanup and earlier presence/receipt fixes.
 
 ## Release identity

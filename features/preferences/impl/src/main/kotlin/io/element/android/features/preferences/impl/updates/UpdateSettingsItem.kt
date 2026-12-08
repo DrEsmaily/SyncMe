@@ -87,7 +87,7 @@ internal fun UpdateSettingsContent(state: UpdateState, onClick: () -> Unit) {
     )
 }
 
-internal class UpdateSettingsPreviewStates : PreviewParameterProvider<UpdateState> {
+internal class UpdateStatePreviewParam : PreviewParameterProvider<UpdateState> {
     override val values = UpdateStage.entries.asSequence().map { stage ->
         UpdateState(stage, UpdateRelease("1.1.12", 202611042, 74000000, "a".repeat(64), ""), 42)
     }
@@ -95,6 +95,6 @@ internal class UpdateSettingsPreviewStates : PreviewParameterProvider<UpdateStat
 
 @PreviewsDayNight
 @Composable
-internal fun UpdateSettingsPreview(@PreviewParameter(UpdateSettingsPreviewStates::class) state: UpdateState) = ElementPreview {
+internal fun UpdateSettingsContentPreview(@PreviewParameter(UpdateStatePreviewParam::class) state: UpdateState) = ElementPreview {
     UpdateSettingsContent(state) {}
 }

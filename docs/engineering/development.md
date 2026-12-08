@@ -28,7 +28,7 @@ Use JDK 21, Android SDK Platform 37.0 and Build Tools 37.0.0. From the repositor
 python3 tools/release/check-repository.py
 ./gradlew :app:assembleGplayDebug :app:lintGplayDebug
 ./gradlew \
-  :tests:konsist:testDebugUnitTest --tests "io.element.android.tests.konsist.KonsistLicenseTest" \
+  :tests:konsist:testDebugUnitTest \
   :libraries:rustls-tls:testDebugUnitTest \
   :libraries:dateformatter:impl:testDebugUnitTest \
   :libraries:mediaupload:impl:testDebugUnitTest \

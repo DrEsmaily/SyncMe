@@ -1,6 +1,6 @@
 # Android release process
 
-Official APKs are distributed through this repository's [Releases](https://github.com/DrEsmaily/Syncme/releases) after verification. [Actions](https://github.com/DrEsmaily/Syncme/actions) artifacts are build outputs and are not an official update channel. Never advertise unsigned output as installable.
+Official APKs are distributed through this repository's [Releases](https://github.com/DrEsmaily/SyncMe/releases) after verification. [Actions](https://github.com/DrEsmaily/SyncMe/actions) artifacts are build outputs and are not an official update channel. Never advertise unsigned output as installable.
 
 ## Prepare
 
