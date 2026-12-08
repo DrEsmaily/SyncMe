@@ -11,7 +11,7 @@ jobs:
   verify:
     name: Build and lint Android debug APK
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -26,6 +26,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6
         with:
           cache-read-only: true
+      - name: Run SyncMe unit and license test suites
+        run: >-
+          ./gradlew
+          :tests:konsist:testDebugUnitTest --tests "io.element.android.tests.konsist.KonsistLicenseTest"
+          :libraries:rustls-tls:testDebugUnitTest
+          :libraries:dateformatter:impl:testDebugUnitTest
+          :libraries:mediaupload:impl:testDebugUnitTest
+          :libraries:matrix:api:testDebugUnitTest
+          :libraries:matrix:impl:testDebugUnitTest --tests "io.element.android.libraries.matrix.impl.user.*" --tests "io.element.android.libraries.matrix.impl.diagnostics.*"
+          :features:home:impl:testDebugUnitTest --tests "io.element.android.features.home.impl.filters.*" --tests "io.element.android.features.home.impl.components.*"
+          :features:preferences:impl:testDebugUnitTest --tests "io.element.android.features.preferences.impl.updates.*"
+          --no-daemon --no-configuration-cache --max-workers=2
+          '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8'
+          -Pkotlin.daemon.jvmargs=-Xmx1536m
       - name: Assemble and lint GplayDebug
         run: >-
           ./gradlew :app:assembleGplayDebug :app:lintGplayDebug

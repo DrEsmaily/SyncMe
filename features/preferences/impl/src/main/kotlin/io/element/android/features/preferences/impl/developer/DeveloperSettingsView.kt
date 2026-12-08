@@ -8,7 +8,6 @@
 
 package io.element.android.features.preferences.impl.developer
 
-import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
@@ -119,9 +118,11 @@ fun DeveloperSettingsView(
                 supportingContent = { Text("Separate report for Waiting for this message · Copy All / Clear") },
                 onClick = {
                     context.startActivity(
-                        Intent("io.syncme.EXPORT_DECRYPTION_DIAGNOSTICS")
-                            .setClassName(context.packageName, "io.element.android.x.MainActivity")
-                            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        SyncMeDiagnosticsControl.createAuthorizedExportIntent(
+                            packageName = context.packageName,
+                            activityClassName = "io.element.android.x.MainActivity",
+                            action = SyncMeDiagnosticsControl.ACTION_EXPORT_DECRYPTION,
+                        ),
                     )
                 },
             )
@@ -146,9 +147,11 @@ fun DeveloperSettingsView(
                 supportingContent = { Text("Startup, main-thread stalls and timing · Copy All / Clear") },
                 onClick = {
                     context.startActivity(
-                        Intent("io.syncme.EXPORT_STARTUP_TRACE")
-                            .setClassName(context.packageName, "io.element.android.x.MainActivity")
-                            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        SyncMeDiagnosticsControl.createAuthorizedExportIntent(
+                            packageName = context.packageName,
+                            activityClassName = "io.element.android.x.MainActivity",
+                            action = SyncMeDiagnosticsControl.ACTION_EXPORT_STARTUP,
+                        ),
                     )
                 },
             )
@@ -157,9 +160,11 @@ fun DeveloperSettingsView(
                 supportingContent = { Text("Separate request and certificate diagnostics · Copy All / Clear") },
                 onClick = {
                     context.startActivity(
-                        Intent("io.syncme.EXPORT_TLS_AUDIT")
-                            .setClassName(context.packageName, "io.element.android.x.MainActivity")
-                            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                        SyncMeDiagnosticsControl.createAuthorizedExportIntent(
+                            packageName = context.packageName,
+                            activityClassName = "io.element.android.x.MainActivity",
+                            action = SyncMeDiagnosticsControl.ACTION_EXPORT_TLS,
+                        ),
                     )
                 },
             )

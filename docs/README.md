@@ -7,4 +7,4 @@
 | Build, test, or contribute | [Developer setup](engineering/development.md) and [contribution guide](../CONTRIBUTING.md) |
 | Understand what GitHub runs | [Continuous integration](continuous_integration.md) |
 | Sign and publish a release | [Android release process](engineering/release-process.md) |
-| Read earlier SyncMe build notes | [Historical build notes](syncme/cumulative-release-notes.md), not a download channel |
+| Review release changes and earlier build notes | [Changelog](../CHANGELOG.md) and [historical build notes](syncme/cumulative-release-notes.md) |

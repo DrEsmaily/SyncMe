@@ -2,7 +2,7 @@
 
 **An Android Matrix messenger built for everyday conversations.** SyncMe makes conversations easier to organize, media transfers easier to follow, and the interface easier to use in Persian and other right-to-left languages. It is an independent fork of Element X Android, maintained by DrEsmaily.
 
-[Releases](https://github.com/DrEsmaily/Syncme/releases) · [Architecture](docs/engineering/architecture.md) · [Documentation](docs/README.md) · [Release process](docs/engineering/release-process.md) · [Issues](https://github.com/DrEsmaily/Syncme/issues)
+[Releases](https://github.com/DrEsmaily/Syncme/releases) · [Changelog](CHANGELOG.md) · [Architecture](docs/engineering/architecture.md) · [Documentation](docs/README.md) · [Release process](docs/engineering/release-process.md) · [Issues](https://github.com/DrEsmaily/Syncme/issues)
 
 ## Install or update
 
@@ -25,7 +25,7 @@ The table describes additions and adaptations in this SyncMe source compared wit
 | **Onboarding, settings, and group management** | A focused sign-in flow, simplified entry points, consistent settings touch targets, and a dedicated update screen in App settings. Group managers have an explicit confirmation step for closing a group; actions remain subject to Matrix permissions. |
 | **Encryption recovery** | Identity reset follows the SDK result across authentication flows instead of waiting for key backup to become enabled. Retries and superseded attempts are handled separately; completing reset does not force key backup on. |
 | **Connectivity and push registration** | The Android TLS verifier retains platform trust and hostname checks while avoiding online OCSP/CRL lookups, an explicit revocation-checking trade-off. Push registration rejects blank Firebase tokens and bounds the wait for a usable one. |
-| **Self-hosted updates** | Check for updates, resume interrupted downloads, and verify file size, SHA-256, app identity, and signing certificate before offering installation. The user can defer installation. |
+| **Verified in-app updates** | Check the latest stable GitHub Release directly, resume interrupted downloads, and verify file size, SHA-256, app identity, monotonic `versionCode`, and signing certificate before offering installation. No custom update host is hardcoded in public source. |
 | **Opt-in diagnostics** | Version-menu access to bounded startup, TLS, and decryption diagnostics for investigating field reports. Decryption reports omit message content, credentials, and encryption keys. |
 
 See [subsystem notes](docs/engineering/subsystems.md) for implementation and verification references, the [engineering review](docs/syncme/root-cause-review.md) for network and recovery trade-offs, and the [release process](docs/engineering/release-process.md) for distribution controls.
@@ -50,4 +50,4 @@ See the [developer guide](docs/engineering/development.md) for tests and branch 
 
 ## License and credits
 
-The work is based on Element X Android and the Matrix ecosystem. See [LICENSE](LICENSE), [AUTHORS.md](AUTHORS.md), and the notices in individual source files for license terms and contributor credits.
+SyncMe is free and open-source software distributed under the terms of the **GNU Affero General Public License v3.0** (see [LICENSE](LICENSE)). Original upstream work from Element X Android and the Matrix ecosystem retains its respective copyright notices and file headers; SyncMe additions and modifications by DrEsmaily are licensed under `AGPL-3.0-or-later`. See [AUTHORS.md](AUTHORS.md) and the notices in individual source files for contributor credits.

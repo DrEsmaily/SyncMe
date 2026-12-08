@@ -7,36 +7,36 @@ package io.element.android.features.preferences.impl.updates
 import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Environment
 import android.os.SystemClock
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import io.element.android.features.preferences.impl.BuildConfig
 import io.element.android.libraries.ui.strings.CommonStrings
 import java.io.File
+import java.net.URL
 import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
-import java.net.URL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** Process-wide updater. DownloadManager owns transfers; only verified APKs reach the Android installer. */
 class SyncMeUpdater private constructor(private val context: Context) {
@@ -57,11 +57,16 @@ class SyncMeUpdater private constructor(private val context: Context) {
     private var task: Job? = null
     private var observing = false
     private var downloadId = preferences.getLong("download_id", -1)
-    private val installedCode get() = PackageInfoCompat.getLongVersionCode(packageInfo(context.packageName))
+    private val installedPackage get() = packageInfo(context.packageName)
+    private val installedCode get() = PackageInfoCompat.getLongVersionCode(installedPackage)
+    private val installedVersionName get() = installedPackage.versionName
+
+    private fun isCandidateNewer(release: UpdateRelease): Boolean =
+        release.isNewerThan(installedCode, BuildConfig.SYNCME_BUILD_NUMBER, installedVersionName)
 
     init {
         val saved = runCatching { UpdateRelease.parse(preferences.getString("release", null) ?: "") }.getOrNull()
-        if (saved != null && saved.versionCode > installedCode && (downloadId >= 0 || downloadId == RECOVERY_DOWNLOAD)) {
+        if (saved != null && isCandidateNewer(saved) && (downloadId >= 0 || downloadId == RECOVERY_DOWNLOAD)) {
             mutableState.value = UpdateState(UpdateStage.Downloading, saved)
             task = scope.launch { if (downloadId == RECOVERY_DOWNLOAD) recover(saved) else monitor(saved) }
         } else if (downloadId != -1L) {
@@ -93,7 +98,7 @@ class SyncMeUpdater private constructor(private val context: Context) {
         mutableState.value = UpdateState(UpdateStage.Checking)
         try {
             val release = fetchRelease()
-            mutableState.value = if (release.versionCode > installedCode) UpdateState(UpdateStage.Available, release)
+            mutableState.value = if (isCandidateNewer(release)) UpdateState(UpdateStage.Available, release)
             else UpdateState(UpdateStage.Current)
         } catch (error: Exception) {
             if (error is CancellationException) throw error
@@ -102,23 +107,25 @@ class SyncMeUpdater private constructor(private val context: Context) {
     }
 
     private fun fetchRelease(): UpdateRelease {
-        val connection = URL(UPDATE_METADATA).openConnection() as HttpsURLConnection
+        val connection = URL(activeUpdateMetadataUrl()).openConnection() as HttpsURLConnection
         try {
             connection.connectTimeout = 10000
             connection.readTimeout = 15000
             connection.instanceFollowRedirects = false
             connection.useCaches = false
+            connection.setRequestProperty("Accept", "application/vnd.github+json")
             connection.setRequestProperty("Cache-Control", "no-cache")
+            connection.setRequestProperty("User-Agent", "SyncMe-Android")
             require(connection.responseCode == 200)
             val bytes = connection.inputStream.use { stream ->
-                val buffer = ByteArray(65537)
+                val buffer = ByteArray(MAX_RELEASE_METADATA_BYTES + 1)
                 var total = 0
                 while (total < buffer.size) {
                     val count = stream.read(buffer, total, buffer.size - total)
                     if (count < 0) break
                     total += count
                 }
-                require(total <= 65536)
+                require(total <= MAX_RELEASE_METADATA_BYTES)
                 buffer.copyOf(total)
             }
             return UpdateRelease.parse(bytes.toString(Charsets.UTF_8))
@@ -137,14 +144,14 @@ class SyncMeUpdater private constructor(private val context: Context) {
             try {
                 mutableState.value = UpdateState(UpdateStage.Checking, release)
                 release = withContext(Dispatchers.IO) { fetchRelease() }
-                if (release.versionCode <= installedCode) {
+                if (!isCandidateNewer(release)) {
                     mutableState.value = UpdateState(UpdateStage.Current)
                     return@launch
                 }
                 if (downloadId >= 0) downloads.remove(downloadId)
                 val target = apkFile()
                 withContext(Dispatchers.IO) { if (target.exists()) require(target.delete()) }
-                val request = DownloadManager.Request(UPDATE_APK.toUri())
+                val request = DownloadManager.Request(release.downloadUrl.toUri())
                     .setTitle(context.getString(CommonStrings.syncme_update_download_title))
                     .setMimeType("application/vnd.android.package-archive")
                     .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
@@ -252,7 +259,7 @@ class SyncMeUpdater private constructor(private val context: Context) {
                 }
                 // The hosted APK can change during an outage. Refresh its identity before every attempt.
                 val latest = fetchRelease()
-                if (latest.versionCode <= installedCode) {
+                if (!isCandidateNewer(latest)) {
                     mutableState.value = UpdateState(UpdateStage.Current)
                     preferences.edit().remove("download_id").remove("release").apply()
                     downloadId = -1
@@ -322,7 +329,7 @@ class SyncMeUpdater private constructor(private val context: Context) {
 
     private fun verify(release: UpdateRelease) {
         val file = if (downloadId == RECOVERY_DOWNLOAD) recovery.file(release) else apkFile()
-        require(release.versionCode > installedCode && file.length() == release.size)
+        require(isCandidateNewer(release) && file.length() == release.size)
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { stream ->
             val buffer = ByteArray(65536)
@@ -330,7 +337,7 @@ class SyncMeUpdater private constructor(private val context: Context) {
         }
         require(digest.digest().joinToString("") { "%02x".format(it) } == release.sha256)
         val archive = requireNotNull(context.packageManager.getPackageArchiveInfo(file.path, signatureFlags()))
-        requireCompatibleUpdate(archive, packageInfo(context.packageName), release.versionCode)
+        requireCompatibleUpdate(archive, installedPackage, release.versionCode)
     }
 
     @Suppress("DEPRECATION")

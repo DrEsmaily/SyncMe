@@ -52,7 +52,7 @@ printf 'Verified certificate SHA-256: %s\n' "$expected"
 "$tools/aapt2" dump badging "$input" > "$work/unsigned.txt"
 "$tools/aapt2" dump badging "$work/$file" > "$work/APK-METADATA.txt"
 cmp "$work/unsigned.txt" "$work/APK-METADATA.txt"
-grep -Eq "^package: name='ir[.]syncme[.]app[.]syncmerelease' " "$work/APK-METADATA.txt"
+grep -Eq "^package: name='io[.]syncme[.]app[.]syncmerelease' " "$work/APK-METADATA.txt"
 grep -Eq "^native-code: 'arm64-v8a'[[:space:]]*$" "$work/APK-METADATA.txt"
 (cd "$work"; sha256sum -- "$file" > SHA256SUMS)
 mv -- "$work/$file" "$work/SHA256SUMS" "$work/SIGNER.txt" "$work/APK-METADATA.txt" "$out/"

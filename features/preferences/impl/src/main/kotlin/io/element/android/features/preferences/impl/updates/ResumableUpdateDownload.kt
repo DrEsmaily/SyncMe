@@ -12,10 +12,16 @@ import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
+private val ALLOWED_CDN_REDIRECT_HOSTS = setOf(
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+)
+
 /** App-owned recovery transfer. Partial files survive process death; only verify() can authorize installation. */
 internal class ResumableUpdateDownload(
     private val directory: File,
-    private val connect: () -> HttpsURLConnection = { URL(UPDATE_APK).openConnection() as HttpsURLConnection },
+    private val connect: (String) -> HttpsURLConnection = { url -> URL(url).openConnection() as HttpsURLConnection },
 ) {
     fun file(release: UpdateRelease): File = File(directory, "${release.sha256}.apk")
 
@@ -39,6 +45,44 @@ internal class ResumableUpdateDownload(
         }
     }
 
+    private fun openTransferConnection(initialUrl: String, offset: Long): HttpsURLConnection {
+        var currentUrl = initialUrl
+        for (hop in 0..3) {
+            val connection = connect(currentUrl)
+            var keepOpen = false
+            try {
+                connection.connectTimeout = 10000
+                connection.readTimeout = 15000
+                connection.instanceFollowRedirects = false
+                connection.useCaches = false
+                connection.setRequestProperty("Accept-Encoding", "identity")
+                connection.setRequestProperty("Cache-Control", "no-cache")
+                connection.setRequestProperty("User-Agent", "SyncMe-Android")
+                if (offset > 0) connection.setRequestProperty("Range", "bytes=$offset-")
+                val status = connection.responseCode
+                if (status in setOf(301, 302, 303, 307, 308)) {
+                    if (hop == 3) throw IOException("Too many update redirects")
+                    val location = connection.getHeaderField("Location")
+                        ?.takeIf { it.isNotBlank() }
+                        ?: throw IOException("Missing update redirect target")
+                    val resolved = URL(URL(currentUrl), location)
+                    if (!resolved.protocol.equals("https", ignoreCase = true) ||
+                        resolved.host.lowercase() !in ALLOWED_CDN_REDIRECT_HOSTS
+                    ) {
+                        throw IOException("Disallowed update redirect host or scheme")
+                    }
+                    currentUrl = resolved.toString()
+                    continue
+                }
+                keepOpen = true
+                return connection
+            } finally {
+                if (!keepOpen) connection.disconnect()
+            }
+        }
+        throw IOException("Too many update redirects")
+    }
+
     suspend fun transfer(release: UpdateRelease, onProgress: (Int) -> Unit) {
         check(directory.isDirectory || directory.mkdirs())
         val target = file(release)
@@ -47,15 +91,8 @@ internal class ResumableUpdateDownload(
             0L
         }
         if (offset == release.size) return
-        val connection = connect()
+        val connection = openTransferConnection(release.downloadUrl, offset)
         try {
-            connection.connectTimeout = 10000
-            connection.readTimeout = 15000
-            connection.instanceFollowRedirects = false
-            connection.useCaches = false
-            connection.setRequestProperty("Accept-Encoding", "identity")
-            connection.setRequestProperty("Cache-Control", "no-cache")
-            if (offset > 0) connection.setRequestProperty("Range", "bytes=$offset-")
             val status = connection.responseCode
             val append = status == 206
             if (append) {

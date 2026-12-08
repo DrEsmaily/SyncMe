@@ -27,11 +27,7 @@ changelog:
     - title: Dependency upgrades
       labels:
         - PR-Dependencies
-
-    - title: 💼 Element Pro
-      labels:
-        - PR-Element-Pro
-
+        - dependencies
     - title: Others
       labels:
         - PR-misc

@@ -1,19 +1,53 @@
-"""Check tracked release metadata, local Markdown links, and packaging boundaries."""
+"""Check tracked release metadata, repository hygiene, local Markdown links, and packaging boundaries."""
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
+SELF_REL = str(Path(__file__).resolve().relative_to(ROOT))
 paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT, text=True).split("\0")
 tracked = set(filter(None, paths))
 errors: list[str] = []
-blocked_suffixes = {".apk", ".aab", ".jks", ".keystore", ".p12", ".pfx", ".bundle"}
-for name in sorted(tracked):
-    if Path(name).suffix.lower() in blocked_suffixes:
-        errors.append(f"Unexpected tracked binary or signing material: {name}")
 
-version = dict(line.split("=", 1) for line in (ROOT / "syncme-release.properties").read_text().splitlines() if line)
+blocked_suffixes = {".apk", ".aab", ".jks", ".keystore", ".p12", ".pfx", ".bundle"}
+blocked_filenames = {
+    "AGENTS.md",
+    "CLAUDE.md",
+    "GEMINI.md",
+    ".cursorrules",
+    ".windsurfrules",
+    "LICENSE-COMMERCIAL",
+}
+binary_suffixes = {
+    ".png", ".jpg", ".jpeg", ".webp", ".gif", ".ico", ".ttf", ".otf",
+    ".jar", ".gz", ".mp4", ".ogg", ".wav", ".aar", ".so",
+}
+_legacy = "\x69\x72"
+disallowed_tld_or_pkg = re.compile(
+    rf"(?:\b{_legacy}(?:\[\.\]|\\\.|\.)syncme\b|\bsyncme(?:\[\.\]|\\\.|\.){_legacy}\b|https?://[a-z0-9.-]+\.{_legacy}(?:/|\b))",
+    re.IGNORECASE,
+)
+
+for name in sorted(tracked):
+    path = Path(name)
+    if path.suffix.lower() in blocked_suffixes:
+        errors.append(f"Unexpected tracked binary or signing material: {name}")
+    if path.name in blocked_filenames:
+        errors.append(f"Disallowed repository file tracked in git: {name}")
+    if name != SELF_REL and path.suffix.lower() not in binary_suffixes:
+        try:
+            text = (ROOT / name).read_text(encoding="utf-8")
+        except UnicodeDecodeError:
+            continue
+        if disallowed_tld_or_pkg.search(text):
+            errors.append(f"Disallowed legacy domain or package identifier in {name}")
+
+version = dict(
+    line.split("=", 1)
+    for line in (ROOT / "syncme-release.properties").read_text(encoding="utf-8").splitlines()
+    if line
+)
 patterns = {"version": r"\d+\.\d+\.\d+", "build": r"[1-9]\d*", "versionCodeBase": r"[1-9]\d*"}
 for field, pattern in patterns.items():
     if not re.fullmatch(pattern, version.get(field, "")):
@@ -33,4 +67,4 @@ for doc in docs:
 
 if errors:
     raise SystemExit("\n".join(errors))
-print(f"Verified tracked files, version metadata and local documentation links ({len(tracked)} files).")
+print(f"Verified tracked files, repository hygiene, version metadata, and local documentation links ({len(tracked)} files).")
