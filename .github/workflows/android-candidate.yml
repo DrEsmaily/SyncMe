@@ -1,0 +1,151 @@
+name: Android ARM64 release candidate
+on:
+  push:
+    branches: [main, "release/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-candidate-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  resources:
+    name: Prepare native libraries and Android resources
+    if: github.repository == 'DrEsmaily/Syncme'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools platforms;android-37.0 build-tools;37.0.0
+      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6
+        with:
+          cache-disabled: true
+      - name: Build release resources and native libraries
+        run: >-
+          ./gradlew :app:mergeGplayReleaseResources :app:mergeGplayReleaseNativeLibs -PuseLegacyPackaging=true -PsyncmeArm64Only=true
+          --build-cache --no-configuration-cache --stacktrace --max-workers=2 --parallel
+          '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8'
+          -Pkotlin.daemon.jvmargs=-Xmx1536m
+      - name: Save resources checkpoint
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ~/.gradle/caches/build-cache-1
+            ~/.gradle/caches/modules-2/files-2.1
+          key: syncme-arm64-v1-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-resources
+  compile:
+    name: Compile Kotlin and Java
+    needs: resources
+    if: github.repository == 'DrEsmaily/Syncme'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools platforms;android-37.0 build-tools;37.0.0
+      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6
+        with:
+          cache-disabled: true
+      - name: Restore resources checkpoint
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ~/.gradle/caches/build-cache-1
+            ~/.gradle/caches/modules-2/files-2.1
+          key: syncme-arm64-v1-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-resources
+          fail-on-cache-miss: false
+      - name: Compile the ARM64 release app
+        run: >-
+          ./gradlew :app:compileGplayReleaseKotlin :app:compileGplayReleaseJavaWithJavac -PuseLegacyPackaging=true -PsyncmeArm64Only=true
+          --build-cache --no-configuration-cache --stacktrace --max-workers=2 --parallel
+          '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8'
+          -Pkotlin.daemon.jvmargs=-Xmx1536m
+      - name: Save compile checkpoint
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ~/.gradle/caches/build-cache-1
+            ~/.gradle/caches/modules-2/files-2.1
+          key: syncme-arm64-v1-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-compile
+  package:
+    name: Run R8 and package the APK
+    needs: compile
+    if: github.repository == 'DrEsmaily/Syncme'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: platform-tools platforms;android-37.0 build-tools;37.0.0
+      - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6
+        with:
+          cache-disabled: true
+      - name: Restore compile checkpoint
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: |
+            ~/.gradle/caches/build-cache-1
+            ~/.gradle/caches/modules-2/files-2.1
+          key: syncme-arm64-v1-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-compile
+          fail-on-cache-miss: false
+      - name: Optimize and package the release
+        run: >-
+          ./gradlew :app:assembleGplayRelease -x :app:lintVitalGplayRelease -PuseLegacyPackaging=true -PsyncmeArm64Only=true
+          --build-cache --no-configuration-cache --stacktrace --max-workers=2 --parallel
+          '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8'
+          -Pkotlin.daemon.jvmargs=-Xmx1536m
+      - name: Verify unsigned ARM64 package and version
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools="${ANDROID_HOME:?}/build-tools/37.0.0"
+          mapfile -t apk < <(find app/build/outputs/apk/gplay/release -maxdepth 1 -name '*arm64-v8a*.apk')
+          test "${#apk[@]}" -eq 1
+          mkdir -p candidate
+          version="$(sed -n 's/^version=//p' syncme-release.properties)"
+          build="$(sed -n 's/^build=//p' syncme-release.properties)"
+          code="$(sed -n 's/^versionCodeBase=//p' syncme-release.properties)"
+          [[ $version =~ ^[0-9]+[.][0-9]+[.][0-9]+$ && $build =~ ^[1-9][0-9]*$ && $code =~ ^[1-9][0-9]*$ ]]
+          file="SyncMe-${version}-build${build}-ARM64-UNSIGNED.apk"
+          cp "${apk[0]}" "candidate/$file"
+          unzip -tq "candidate/$file"
+          "$tools/aapt2" dump badging "candidate/$file" > candidate/APK-METADATA.txt
+          grep -F "package: name='ir.syncme.app.syncmerelease' versionCode='$((code * 10 + 2))' versionName='$version'" candidate/APK-METADATA.txt
+          grep -Eq "^native-code: 'arm64-v8a'[[:space:]]*$" candidate/APK-METADATA.txt
+          test -x "$tools/apksigner"
+          if "$tools/apksigner" verify "candidate/$file"; then
+            echo "Unexpected APK signature; refusing to hand out this build." >&2
+            exit 1
+          fi
+          printf 'Source commit: %s\nWorkflow run: %s\nUnsigned build only. Not an installable or official update.\n' \
+            "$GITHUB_SHA" "$GITHUB_RUN_ID" > candidate/STATUS.txt
+          (cd candidate && sha256sum "$file" > SHA256SUMS)
+      - name: Upload unsigned candidate and checksums
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: SyncMe-ARM64-unsigned
+          path: candidate/
+          if-no-files-found: error
+          retention-days: 7

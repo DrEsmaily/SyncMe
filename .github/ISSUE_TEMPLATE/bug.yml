@@ -1,0 +1,36 @@
+name: SyncMe Android bug
+description: Report a reproducible problem with the SyncMe Android app.
+body:
+  - type: markdown
+    attributes:
+      value: Do not include passwords, tokens, recovery keys, private messages, or unredacted logs. Use the private Security Policy route for vulnerabilities.
+  - type: input
+    id: version
+    attributes:
+      label: SyncMe version and build number
+      placeholder: "Example: 1.5.4 (286)"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Optional context or redacted evidence
+      description: Include any relevant network conditions or homeserver software without revealing a private hostname.

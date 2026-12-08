@@ -1,0 +1,17 @@
+name: SyncMe feature request
+description: Suggest an improvement to the SyncMe Android app.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Explain the situation and what makes it difficult today.
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What should change?
+      description: Describe the outcome you want and any alternatives you considered.
+    validations:
+      required: true
