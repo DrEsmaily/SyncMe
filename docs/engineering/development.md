@@ -2,21 +2,17 @@
 
 This repository is the maintained Android source for SyncMe.
 SyncMe is based on Element X Android by Element and upstream contributors. See the [license](../../LICENSE) and [authors](../../AUTHORS.md).
-The original repositories retain the historical commits, contributors, published releases,
-and notices. Keep the existing license and per-file attribution when editing this repository.
+Keep the existing license, upstream notices, and per-file attribution when editing this repository.
 
 ## Working model
 
-See [Contributing](../../CONTRIBUTING.md) for branch naming, review and quality requirements. For the release checklist, see [Release process](release-process.md).
+Read [AGENTS.md](../../AGENTS.md) before making changes. See [Contributing](../../CONTRIBUTING.md) for branch naming, review and quality requirements. For the release checklist, see [Release process](release-process.md).
 
 ## Source baseline
 
 The starting point is a source snapshot, not a mirror. Seven media test fixtures and
 eight documentation images were imported from LFS, with byte counts and SHA-256 verified.
-Historical screenshot goldens are deliberately not included; use the pinned original repo
-to run the complete Paparazzi suite. No private enterprise submodule or production signing
-credentials were transferred. Debug builds use a local development signing key.
-GitHub Actions for the original repo remain with that repo.
+Historical screenshot goldens are not included. Debug builds use a local development signing key. Never commit production signing material, private credentials, or live user data.
 
 ## Source map
 
