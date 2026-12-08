@@ -1,1 +1,1 @@
-Sovereign. Seamless. On Matrix
+Android Matrix messenger with chat tags, upload progress, and RTL support

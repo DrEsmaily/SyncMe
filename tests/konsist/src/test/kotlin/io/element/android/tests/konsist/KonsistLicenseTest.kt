@@ -14,12 +14,19 @@ import com.lemonappdev.konsist.api.verify.assertTrue
 import org.junit.Test
 
 class KonsistLicenseTest {
-    private val publicLicense = """
+    private val upstreamPublicLicense = """
         /\*
         (?:.*\n)* \* Copyright \(c\) 20\d\d((, |-)20\d\d)? Element Creations Ltd\.
         (?:.*\n)* \*
-         \* SPDX-License-Identifier: AGPL-3.0-only OR LicenseRef-Element-Commercial\.
+         \* SPDX-License-Identifier: AGPL-3\.0-only OR LicenseRef-Element-Commercial\.
          \* Please see LICENSE files in the repository root for full details\.
+         \*/
+        """.trimIndent().toRegex()
+
+    private val syncMeLicense = """
+        /\*
+        (?:.*\n)* \* Copyright \(c\) 20\d\d((, |-)20\d\d)? DrEsmaily \(SyncMe Project\)\.
+        (?:.*\n)* \* SPDX-License-Identifier: AGPL-3\.0-or-later
          \*/
         """.trimIndent().toRegex()
 
@@ -38,7 +45,7 @@ class KonsistLicenseTest {
                 assertThat(it).isNotEmpty()
             }
             .assertTrue {
-                publicLicense.containsMatchIn(it.text)
+                upstreamPublicLicense.containsMatchIn(it.text) || syncMeLicense.containsMatchIn(it.text)
             }
     }
 
@@ -49,12 +56,14 @@ class KonsistLicenseTest {
             .files
             .filter {
                 it.moduleName.endsWith("rustls-tls").not() &&
-                it.nameWithExtension != "locales.kt" &&
-                it.nameWithExtension != "KonsistLicenseTest.kt" &&
+                    it.nameWithExtension != "locales.kt" &&
+                    it.nameWithExtension != "KonsistLicenseTest.kt" &&
                     it.name.startsWith("Template ").not()
             }
             .assertTrue {
-                it.text.count("Element Creations Ltd.") == 1
+                val upstreamCount = it.text.count("Element Creations Ltd.")
+                val syncMeCount = it.text.count("DrEsmaily (SyncMe Project)")
+                (upstreamCount + syncMeCount) == 1
             }
     }
 }

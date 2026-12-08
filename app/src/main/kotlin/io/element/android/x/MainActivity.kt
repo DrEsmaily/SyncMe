@@ -42,6 +42,7 @@ import io.element.android.libraries.core.log.logger.LoggerTag
 import io.element.android.libraries.designsystem.theme.ElementThemeApp
 import io.element.android.libraries.designsystem.utils.snackbar.LocalSnackbarDispatcher
 import io.element.android.libraries.matrix.api.diagnostics.StartupTrace
+import io.element.android.libraries.matrix.api.diagnostics.SyncMeDiagnosticsControl
 import io.element.android.libraries.matrix.api.diagnostics.TlsAudit
 import io.element.android.libraries.matrix.api.user.SyncMeAppVisibility
 import io.element.android.services.analytics.compose.LocalAnalyticsService
@@ -74,9 +75,7 @@ class MainActivity : NodeActivity() {
         }
         StartupTrace.mark("setContent_return")
         observeFirstDraw()
-        if (intent?.action == "io.syncme.EXPORT_DECRYPTION_DIAGNOSTICS") exportDecryptionDiagnostics()
-        if (intent?.action == "io.syncme.EXPORT_STARTUP_TRACE") exportStartupTrace()
-        if (intent?.action == "io.syncme.EXPORT_TLS_AUDIT") exportTlsAudit()
+        handleAuthorizedDiagnosticsIntent(intent)
 
         val activity = this
         appBindings.appStartupHooks().forEach {
@@ -188,22 +187,27 @@ class MainActivity : NodeActivity() {
         // If the mainNode is not init yet, keep the intent for later.
         // It can happen when the activity is killed by the system. The methods are called in this order :
         // onCreate(savedInstanceState=true) -> onNewIntent -> onResume -> onMainNodeInit
-        if (intent.action == "io.syncme.EXPORT_DECRYPTION_DIAGNOSTICS") {
-            exportDecryptionDiagnostics()
-            return
-        }
-        if (intent.action == "io.syncme.EXPORT_STARTUP_TRACE") {
-            exportStartupTrace()
-            return
-        }
-        if (intent.action == "io.syncme.EXPORT_TLS_AUDIT") {
-            exportTlsAudit()
+        if (SyncMeDiagnosticsControl.isDiagnosticsExportAction(intent.action)) {
+            handleAuthorizedDiagnosticsIntent(intent)
             return
         }
         if (::mainNode.isInitialized) {
             mainNode.handleIntent(intent)
         } else {
             setIntent(intent)
+        }
+    }
+
+    private fun handleAuthorizedDiagnosticsIntent(intent: Intent?) {
+        when (SyncMeDiagnosticsControl.consumeAuthorizedExportAction(intent)) {
+            SyncMeDiagnosticsControl.ACTION_EXPORT_DECRYPTION -> exportDecryptionDiagnostics()
+            SyncMeDiagnosticsControl.ACTION_EXPORT_STARTUP -> exportStartupTrace()
+            SyncMeDiagnosticsControl.ACTION_EXPORT_TLS -> exportTlsAudit()
+            null -> {
+                if (SyncMeDiagnosticsControl.isDiagnosticsExportAction(intent?.action)) {
+                    Timber.tag(loggerTag.value).w("Rejected unauthorized or replayed diagnostics export intent")
+                }
+            }
         }
     }
 
@@ -256,6 +260,7 @@ class MainActivity : NodeActivity() {
                 runCatching { TlsAudit.readReports().takeLast(850_000) }
                     .getOrElse { "TLS log read error: " + it.javaClass.simpleName }
             }
+            if (isFinishing || isDestroyed) return@launch
             val textView = android.widget.TextView(this@MainActivity).apply {
                 text = report
                 textSize = 12f
@@ -276,6 +281,7 @@ class MainActivity : NodeActivity() {
                     Toast.makeText(this@MainActivity, "TLS audit copied", Toast.LENGTH_SHORT).show()
                 }
                 .setNeutralButton("Clear TLS Logs") { _, _ ->
+                    if (isFinishing || isDestroyed) return@setNeutralButton
                     android.app.AlertDialog.Builder(this@MainActivity)
                         .setTitle("Clear SSL/TLS audit?")
                         .setMessage("Only the dedicated TLS audit files will be cleared. Your account and chats stay untouched.")
@@ -302,6 +308,7 @@ class MainActivity : NodeActivity() {
                 runCatching { io.element.android.libraries.matrix.api.diagnostics.DecryptionDiagnostics.report() }
                     .getOrDefault("Unable to read decryption diagnostics.")
             }
+            if (isFinishing || isDestroyed) return@launch
             val text = android.widget.TextView(this@MainActivity).apply {
                 this.text = report
                 textSize = 12f
@@ -341,9 +348,10 @@ class MainActivity : NodeActivity() {
                 kotlinx.coroutines.delay(180)
                 runCatching {
                     StartupTrace.readRecentReports().takeLast(500_000)
-                        ?: "No startup diagnostics have been recorded yet."
+                        .ifBlank { "No startup diagnostics have been recorded yet." }
                 }.getOrElse { "Unable to read diagnostics: " + it.javaClass.simpleName }
             }
+            if (isFinishing || isDestroyed) return@launch
             // Native dialog is independent of Compose navigation and file sharing providers.
             val textView = android.widget.TextView(this@MainActivity).apply {
                 text = report
@@ -365,6 +373,7 @@ class MainActivity : NodeActivity() {
                     Toast.makeText(this@MainActivity, "Diagnostics copied", Toast.LENGTH_SHORT).show()
                 }
                 .setNeutralButton("Clear Logs") { _, _ ->
+                    if (isFinishing || isDestroyed) return@setNeutralButton
                     android.app.AlertDialog.Builder(this@MainActivity)
                         .setTitle("Clear startup logs?")
                         .setMessage("Delete all saved startup diagnostics? Your chats, account and Matrix cache will not be affected.")

@@ -2,6 +2,7 @@ import config.BuildTimeConfig
 import extension.buildConfigFieldStr
 import extension.setupDependencyInjection
 import extension.testCommonDependencies
+import java.util.Properties
 
 /*
  * Copyright (c) 2025 Element Creations Ltd.
@@ -16,6 +17,21 @@ plugins {
     id("kotlin-parcelize")
 }
 
+val syncmeRelease = Properties().apply {
+    rootProject.file("syncme-release.properties").inputStream().use { load(it) }
+}
+val syncmeBuild = (System.getenv("SYNCME_BUILD_NUMBER") ?: syncmeRelease.getProperty("build")).toInt()
+val customUpdateMetadataUrl = providers.gradleProperty("syncmeUpdateMetadataUrl")
+    .orElse(providers.environmentVariable("SYNCME_UPDATE_METADATA_URL"))
+    .orNull
+    ?.trim()
+    .orEmpty()
+val customUpdateApkPrefix = providers.gradleProperty("syncmeUpdateApkPrefix")
+    .orElse(providers.environmentVariable("SYNCME_UPDATE_APK_PREFIX"))
+    .orNull
+    ?.trim()
+    .orEmpty()
+
 android {
     namespace = "io.element.android.features.preferences.impl"
     testOptions {
@@ -29,6 +45,15 @@ android {
     }
 
     defaultConfig {
+        buildConfigField("int", "SYNCME_BUILD_NUMBER", syncmeBuild.toString())
+        buildConfigFieldStr(
+            name = "SYNCME_UPDATE_METADATA_URL",
+            value = customUpdateMetadataUrl,
+        )
+        buildConfigFieldStr(
+            name = "SYNCME_UPDATE_APK_PREFIX",
+            value = customUpdateApkPrefix,
+        )
         buildConfigFieldStr(
             name = "URL_COPYRIGHT",
             value = BuildTimeConfig.URL_COPYRIGHT ?: "https://element.io/copyright",

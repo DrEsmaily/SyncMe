@@ -50,6 +50,28 @@ class ResumableUpdateDownloadTest {
     }
 
     @Test
+    fun `GitHub release asset redirect to objects githubusercontent forwards range and rejects untrusted redirect hosts`() = runTest {
+        val folder = temporary.newFolder()
+        val cdnUrl = "https://objects.githubusercontent.com/github-production-release-asset/SyncMe.apk"
+        val redirect = FakeConnection(302, ByteArrayInputStream(byteArrayOf()), mapOf("Location" to cdnUrl))
+        val cdn = FakeConnection(206, ByteArrayInputStream(bytes.copyOfRange(4, 10)),
+            mapOf("Content-Range" to "bytes 4-9/10", "Content-Length" to "6"))
+        val downloader = ResumableUpdateDownload(folder) { url ->
+            if (url == cdnUrl) cdn else redirect
+        }
+        downloader.file(release).writeBytes(bytes.copyOf(4))
+        downloader.transfer(release) {}
+        assertThat(redirect.disconnected).isTrue()
+        assertThat(cdn.getRequestProperty("Range")).isEqualTo("bytes=4-")
+        assertThat(downloader.file(release).readBytes()).isEqualTo(bytes)
+
+        val evilRedirect = FakeConnection(302, ByteArrayInputStream(byteArrayOf()), mapOf("Location" to "https://evil.example.org/SyncMe.apk"))
+        val httpDowngrade = FakeConnection(302, ByteArrayInputStream(byteArrayOf()), mapOf("Location" to "http://objects.githubusercontent.com/SyncMe.apk"))
+        expectFailure { ResumableUpdateDownload(temporary.newFolder()) { evilRedirect }.transfer(release) {} }
+        expectFailure { ResumableUpdateDownload(temporary.newFolder()) { httpDowngrade }.transfer(release) {} }
+    }
+
+    @Test
     fun `server ignoring range replaces the partial file instead of duplicating bytes`() = runTest {
         val connection = FakeConnection(200, ByteArrayInputStream(bytes), mapOf("Content-Length" to "10"))
         val downloader = ResumableUpdateDownload(temporary.newFolder()) { connection }
@@ -115,7 +137,7 @@ class ResumableUpdateDownloadTest {
         private val status: Int,
         private val stream: InputStream,
         private val headers: Map<String, String> = emptyMap(),
-    ) : HttpsURLConnection(URL(UPDATE_APK)) {
+    ) : HttpsURLConnection(URL("${GITHUB_RELEASE_DOWNLOAD_PREFIX}v1.3.4/SyncMe-1.3.4-ARM64.apk")) {
         var disconnected = false
         override fun getResponseCode() = status
         override fun getHeaderField(name: String) = headers[name]

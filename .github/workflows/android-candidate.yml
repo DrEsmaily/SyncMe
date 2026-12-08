@@ -132,7 +132,7 @@ jobs:
           cp "${apk[0]}" "candidate/$file"
           unzip -tq "candidate/$file"
           "$tools/aapt2" dump badging "candidate/$file" > candidate/APK-METADATA.txt
-          grep -F "package: name='ir.syncme.app.syncmerelease' versionCode='$((code * 10 + 2))' versionName='$version'" candidate/APK-METADATA.txt
+          grep -F "package: name='io.syncme.app.syncmerelease' versionCode='$((code * 10 + 2))' versionName='$version'" candidate/APK-METADATA.txt
           grep -Eq "^native-code: 'arm64-v8a'[[:space:]]*$" candidate/APK-METADATA.txt
           test -x "$tools/apksigner"
           if "$tools/apksigner" verify "candidate/$file"; then

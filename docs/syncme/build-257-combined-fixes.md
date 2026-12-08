@@ -8,7 +8,7 @@ This optimized ARM64 GplayRelease APK combines both changes on build 256:
 
 Fix commits: `ad9aee78dec1d7f31afddd69f63c642a7bd6231c` and `33f0d7cb684075ee9591ba062decdc62f165d0f4`.
 
-Build identity: versionName 257, ARM64 versionCode 202610242, application ID `ir.syncme.app.syncmerelease`. The APK must verify with the same signing certificate as the published build 256.
+Build identity: versionName 257, ARM64 versionCode 202610242, release application ID `.syncmerelease`. The APK must verify with the same signing certificate as the published build 256.
 
 The workflow runs the combined timeline, preferences, avatar and client-factory regressions before assembling the optimized APK. It checks the actual APK metadata, OAuth scheme, TLS JNI verifier class, signature and upgrade version code, and uploads checksums and exact source provenance.
 

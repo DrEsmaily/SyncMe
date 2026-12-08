@@ -6,7 +6,7 @@ Keep the existing license, upstream notices, and per-file attribution when editi
 
 ## Working model
 
-Read [AGENTS.md](../../AGENTS.md) before making changes. See [Contributing](../../CONTRIBUTING.md) for branch naming, review and quality requirements. For the release checklist, see [Release process](release-process.md).
+See [Contributing](../../CONTRIBUTING.md) for branch naming, architectural conventions, review, and quality requirements. Never push directly to `main`, force-push shared history, or move a published release tag. For the release and offline signing checklist, see [Release process](release-process.md).
 
 ## Source baseline
 
@@ -20,14 +20,22 @@ Historical screenshot goldens are not included. Debug builds use a local develop
 - Shared code: [libraries](../../libraries/README.md) and [application services](../../services/README.md).
 - Build and tests: [Gradle toolchain](../../gradle/README.md), [build conventions](../../plugins/README.md), and [test infrastructure](../../tests/README.md).
 
-## FOSS checks
+## Verification checks
 
 Use JDK 21, Android SDK Platform 37.0 and Build Tools 37.0.0. From the repository root:
 
 ```sh
+python3 tools/release/check-repository.py
 ./gradlew :app:assembleGplayDebug :app:lintGplayDebug
-./gradlew :libraries:mediaupload:impl:testDebugUnitTest :features:messages:impl:testDebugUnitTest
+./gradlew \
+  :tests:konsist:testDebugUnitTest --tests "io.element.android.tests.konsist.KonsistLicenseTest" \
+  :libraries:rustls-tls:testDebugUnitTest \
+  :libraries:dateformatter:impl:testDebugUnitTest \
+  :libraries:mediaupload:impl:testDebugUnitTest \
+  :libraries:matrix:api:testDebugUnitTest \
+  :libraries:matrix:impl:testDebugUnitTest --tests "io.element.android.libraries.matrix.impl.user.*" --tests "io.element.android.libraries.matrix.impl.diagnostics.*" \
+  :features:home:impl:testDebugUnitTest --tests "io.element.android.features.home.impl.filters.*" --tests "io.element.android.features.home.impl.components.*" \
+  :features:preferences:impl:testDebugUnitTest --tests "io.element.android.features.preferences.impl.updates.*"
 ```
 
-Successful checks should be linked from the PR; do not treat these commands as a claim
-that every upstream test or visual baseline passed.
+Successful checks should be linked from the PR; do not treat automated checks alone as a substitute for physical-device verification of UI, network, or upgrade flows.

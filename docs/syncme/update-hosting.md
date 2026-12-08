@@ -1,7 +1,7 @@
 # Update distribution
 
-This repository publishes official Android packages through [GitHub Releases](https://github.com/DrEsmaily/Syncme/releases). A GitHub release does not automatically change any self-hosted update endpoint.
+SyncMe publishes official signed Android packages through [GitHub Releases](https://github.com/DrEsmaily/Syncme/releases), and the in-app updater queries the latest stable GitHub Release (`https://api.github.com/repos/DrEsmaily/Syncme/releases/latest`) directly by default. No private or custom server domain is hardcoded in public builds; custom enterprise or mirror builds can optionally override the endpoint at build time via `-PsyncmeUpdateMetadataUrl` / `-PsyncmeUpdateApkPrefix` (or `SYNCME_UPDATE_METADATA_URL` / `SYNCME_UPDATE_APK_PREFIX`).
 
-Do not offer a package to existing installations unless its application ID and signing certificate are compatible and its version code is higher. The updater validates the SHA-256, file size, package identity, version code and signing certificate before handing off to Android's installer. A download succeeding does not prove that Android will accept an upgrade.
+Drafts, pre-releases, and unsigned artifacts (`-UNSIGNED.apk`) are ignored by the updater. Before handing any downloaded APK to Android's package installer, the updater verifies its exact byte size, SHA-256 digest, package identity, higher Android `versionCode`, and matching signing certificate.
 
-For a new signing identity, use the [release checklist](../engineering/release-process.md) and [installation guidance](../install_from_github_release.md). Do not point an older updater at an APK its installed app cannot accept.
+For signing and migration procedures, follow the [release checklist](../engineering/release-process.md) and [installation guidance](../install_from_github_release.md).

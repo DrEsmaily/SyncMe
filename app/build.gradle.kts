@@ -64,7 +64,6 @@ android {
         versionName = syncmeVersion
         buildConfigField("int", "SYNCME_BUILD_NUMBER", syncmeBuild.toString())
 
-
         // Ref: https://developer.android.com/studio/build/configure-apk-splits.html#configure-abi-split
         splits {
             // Configures multiple APKs based on ABI.
