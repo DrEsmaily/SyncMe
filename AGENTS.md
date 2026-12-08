@@ -1,123 +1,58 @@
-# AGENTS.md — Element X Android
+# SyncMe repository instructions
 
-> **Repo:** `element-hq/element-x-android` — Android Matrix client (Compose UI + `matrix-rust-sdk`).
+This file applies to work in `DrEsmaily/Syncme`. SyncMe is an Android Matrix
+client based on Element X. Preserve the license, upstream notices, and
+attribution. Use the actual project paths and workflows; do not assume upstream
+automation is available here.
 
----
+## Make changes safely
 
-## Strong Conventions
+- Begin from the latest `main`; keep the request scoped and do not overwrite
+  unrelated work. Name short-lived branches `feat/<name>`, `fix/<name>`,
+  `docs/<name>`, or `ci/<name>`. Use `release/<version>` for release
+  stabilization, for example `release/1.5.5`.
+- Never push directly to `main`, force-push shared history, move a published
+  tag, or bypass a required check. Open one focused PR to `main`.
+- Give the PR a descriptive title and explain the change, test results, and
+  remaining risks. Include screenshots for visible changes. Respect repository
+  review requirements and any separate maintainer instruction about merging.
+  After verification and approval, squash-merge and retire the topic branch.
 
-PRs must meet these rules.
+## Verify the change
 
-### Code Style
+- Run repository metadata and link checks and report the exact outcome.
+- For Android changes, run the debug build and lint, plus relevant module tests.
+  For visible or behavioral changes, test the affected flow on Android where
+  practical. A green build is not proof of working behavior.
+- Do not skip, weaken, or hide failing tests. Say which checks passed, failed,
+  were not run, or require device verification.
+- Use [developer setup](docs/engineering/development.md) and
+  [CI](docs/continuous_integration.md) for executable commands and workflow scope.
 
-- Style enforced by **Editor config** (`.editorconfig`).
-- Set "Hard wrap at" to 160 chars in Android Studio.
+## Release and recover
 
-### PII & Logging
+- Verify an unsigned candidate on `release/<version>`, then test installation
+  and launch with an appropriately signed test build. Do not distribute unsigned
+  artifacts as APK updates or use the production key in pull-request CI.
+- After merge, build the exact approved `main` commit. Publish only after
+  maintainer approval and verification of the signed APK, package identity,
+  version code, ABI, certificate, checksum, install/launch, and public download.
+  Check upgrade separately when applicable.
+- Use a new versioned tag. Keep release notes, checksums, and exact build source
+  with the release. Never commit signing material or write it to logs.
+- Roll back by opening a revert PR, not by resetting history or replacing a
+  published asset. If users have installed the affected Android build, ship the
+  reverted code as a new release with the same application ID, approved signing
+  identity, and a higher Android versionCode.
+- Follow the [release checklist](docs/engineering/release-process.md).
 
-- We use **Timber** for logging. Never use `android.util.Log`.
-- **Never log secrets, passwords, keys, or user content** (e.g. message bodies).
-- Matrix IDs (User IDs, Room IDs, Event IDs) are safe to log.
+## Android conventions
 
-### Strings & Localisation
-
-- Default localisation: `en` (en-GB strings), shared with Element X iOS via [Localazy](https://localazy.com/p/element).
-- **Never edit `localazy.xml`** — it is auto-generated and overwritten.
-- New English strings go in **`temporary.xml`**. The core team imports these to Localazy.
-- **Key naming**:
-  - Cross-screen verbs: `action_` (e.g., `action_copy`).
-  - Common nouns/other: `common_` (e.g., `common_error`).
-  - Accessibility: `a11y_`.
-  - Screen-specific: `screen_<name>_<key>` (e.g., `screen_onboarding_welcome_title`).
-  - Errors: `error_` prefix.
-  - Platform-specific: `_ios` or `_android` suffix.
-  - Placeholders: Use numbered form `%1$s`, `%2$d`.
-
-### Previews
-
-- Create previews for **all main states** of a Composable.
-- Use `@PreviewsDayNight` for consistency.
-- Use `PreviewParameterProvider` (e.g., `FooStatePreviewParam`) to provide states. Always add new states to existing providers at the end of the sequence.
-- Wrap previews in `ElementPreview { ... }`.
-- When writing tests, never try to record the screenshots, the CI will do it.
-
----
-
-## Pull Request Guidelines
-
-- Sentence-style titles (no conventional commits).
-- Exactly one `pr-` label (see `.github/release.yml`).
-- Title = changelog entry — descriptive, no "Fixes #…".
-- Leave description template for the developer. Redirect them to the [contributing etiquette](CONTRIBUTING.md#etiquette).
-- Screenshots/videos for visual changes.
-- 500 additions max into production code. Test code can be larger — split large changes.
-- Commits need a title and description; no tiny or massive commits.
-- No history rewrites.
-- When creating a pull request and if changes contain new or update(s) of the Composable Previews, add the label "Record-Screenshots" to the PR so that the CI will record the screenshots.
-
----
-
-## Project Structure
-
-### Build System
-
-Common Gradle tasks:
-- Build: `./gradlew assembleDebug`
-- Unit Tests: `./gradlew test`
-- Lint: `./gradlew lint`
-- Format: `./gradlew ktlintFormat`
-- Update Docs TOC: `./gradlew generateDocsToc`
-
-### Gradle Modules
-
-Features follow a 3-module structure:
-- `features/foo/api`: Public interfaces and data classes.
-- `features/foo/impl`: Internal implementation, Presenter, and View.
-- `features/foo/test`: Test fakes and utilities.
-
----
-
-## Architecture: Appyx + Molecule
-
-We use [Appyx](https://bumble-tech.github.io/appyx/) for navigation and Molecule for Presenters.
-
-### Files Per Screen (`Foo`)
-
-| File | Purpose |
-| :--- | :--- |
-| `FooNode.kt` | Appyx Node: Handles navigation and wires the Presenter to the View. |
-| `FooPresenter.kt` | A `@Composable` function that produces `FooState` from `FooEvent`s. |
-| `FooView.kt` | Stateless Composable rendering the UI from `FooState`. |
-| `FooState.kt` | Data class representing the immutable UI state. |
-| `FooEvent.kt` | Sealed interface for UI actions sent to the Presenter. |
-| `FooStatePreviewParam.kt` | Provides sample states for Previews and Screenshot tests. |
-| `FooPresenterTest.kt` | Unit tests for the Presenter logic using Turbine. |
-
----
-
-## Dependency Injection (Metro)
-
-- We use [Metro](https://zacsweers.github.io/metro/) for DI.
-- Inject via constructor parameters using `@Inject`.
-- Use `@AssistedInject` and `@AssistedFactory` for components requiring runtime arguments (like Navigators or IDs).
-- Use `@ContributesBinding(AppScope::class)` for singleton-like services.
-- Use `@ContributesNode(RoomScope::class)` for Appyx Nodes.
-
----
-
-## Compound Design System
-
-Always prefer Compound components and tokens from `libraries/compound/` module.
-
-- **Colours**: `ElementTheme.colors.textPrimary`, `ElementTheme.colors.bgCanvasDefault`.
-- **Typography**: `ElementTheme.typography.fontBodyMdRegular`.
-- **Icons**: Use `CompoundIcons.IconName()` (e.g., `CompoundIcons.UserProfileSolid()`).
-
----
-
-## The Rust SDK Layer
-
-We wrap the `matrix-rust-sdk` to isolate the UI from the underlying SDK.
-- Naming: SDK `Room` → `JoinedRoom` or `RoomInfo`.
-- Type Mapping: Map Rust SDK types to Kotlin data classes in the `api` module to avoid leaking `MatrixRustSDK` into the UI.
-- Always follow Kotlin naming conventions (e.g., `userId` instead of `userID`).
+- Respect `.editorconfig`, module boundaries, and Kotlin conventions. Keep UI
+  state in presenters and reuse existing Compose components and design tokens.
+- Use Timber. Do not log credentials, recovery material, message contents, or
+  unnecessary identifiers. Use test accounts and redact diagnostics.
+- Preserve generated localization files. Follow the established string resource
+  naming scheme, numbered placeholders, accessibility, and RTL conventions.
+- Add previews for changed UI states using the existing day/night preview
+  patterns; use focused tests for new behavior.

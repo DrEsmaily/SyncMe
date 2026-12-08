@@ -4,7 +4,7 @@ Official APKs are distributed through this repository's [Releases](https://githu
 
 ## Prepare
 
-- Start from the approved `main` commit. If stabilization is necessary, cut a short-lived `release/<version>` branch; do not develop unrelated features on it.
+- Cut a short-lived `release/<version>` branch from `main`; keep it focused on stabilization. Test the candidate before proposing a PR into `main`. After approval and squash merge, build the exact selected `main` commit for publication.
 - Record version name, build number, APK version code, ABI, source commit, and the previous supported release.
 - Verify the relevant unit tests, Android lint, and the exact release build variant. Record the results, as well as manual checks for affected functionality.
 
@@ -16,8 +16,8 @@ Official APKs are distributed through this repository's [Releases](https://githu
 
 ## Publish and verify
 
-- Create a versioned release for the exact source commit with release notes, APK and checksum. Verify that downloads resolve and match the final checksum before announcing.
-- Change the in-app update channel only after a staged verification. If a rollout fails, pause distribution and use a tested forward fix; do not assume Android permits installing an older version code.
+- Create a versioned release for the exact source commit with release notes, APK, exact build source and checksums. Verify that downloads resolve and match the final checksum before announcing.
+- Change the in-app update channel only after a staged verification. If a rollout fails, pause distribution and revert the affected change through a PR. For existing affected installs, build a forward fix with the same application ID and approved signing identity, and a higher Android versionCode. Keep published tags and assets intact.
 
 ## Maintainer signing boundary
 
