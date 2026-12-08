@@ -31,7 +31,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.SelectableChipColors
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.window.Dialog
@@ -69,6 +68,7 @@ import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.Text
+import io.element.android.libraries.designsystem.theme.components.TextField
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.testtags.testTag
 
@@ -300,10 +300,10 @@ private fun SyncMeTagManager(
                     }
                     "create", "rename" -> {
                         androidx.compose.material3.Text("Tag name")
-                        OutlinedTextField(
+                        TextField(
                             value = draft,
                             onValueChange = { draft = it.take(20) },
-                            label = { androidx.compose.material3.Text("Add tag name") },
+                            label = "Add tag name",
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )

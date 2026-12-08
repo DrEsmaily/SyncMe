@@ -96,7 +96,7 @@ class UpdateReleaseTest : RobolectricTest() {
     @Test
     fun `download URL cannot switch repository host path traversal or protocol`() {
         listOf(
-            "http://github.com/DrEsmaily/Syncme/releases/download/v1.5.5/SyncMe.apk",
+            "http://github.com/DrEsmaily/SyncMe/releases/download/v1.5.5/SyncMe.apk",
             "https://github.com/other/repo/releases/download/v1.5.5/SyncMe.apk",
             "https://example.org/SyncMe.apk",
             "$sampleUrl?alternate=true",

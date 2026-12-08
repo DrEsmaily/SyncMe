@@ -1,6 +1,6 @@
 # Authors
 
-DrEsmaily develops and maintains SyncMe for Android. The commit history records the work on the fork, including changes to presence, media uploads and update delivery. [DrEsmaily’s commits](https://github.com/DrEsmaily/Syncme/commits/main/?author=DrEsmaily) · [All contributors](https://github.com/DrEsmaily/Syncme/graphs/contributors)
+DrEsmaily develops and maintains SyncMe for Android. The commit history records the work on the fork, including changes to presence, media uploads and update delivery. [DrEsmaily’s commits](https://github.com/DrEsmaily/SyncMe/commits/main/?author=DrEsmaily) · [All contributors](https://github.com/DrEsmaily/SyncMe/graphs/contributors)
 
 ## Upstream credits
 

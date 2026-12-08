@@ -1,7 +1,7 @@
 # Security policy
 
 Report suspected vulnerabilities privately through this repository's
-[security reporting page](https://github.com/DrEsmaily/Syncme/security/advisories/new)
+[security reporting page](https://github.com/DrEsmaily/SyncMe/security/advisories/new)
 or by email to `contact@DrEsmaily.com`.
 Never post exploit details, logs containing private information, or secrets in a public issue.
 

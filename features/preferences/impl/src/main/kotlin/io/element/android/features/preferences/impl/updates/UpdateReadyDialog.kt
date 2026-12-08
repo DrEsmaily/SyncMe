@@ -67,7 +67,7 @@ internal fun UpdateReadyDialogContent(
 
 @PreviewsDayNight
 @Composable
-internal fun UpdateReadyDialogPreview() = ElementPreview {
+internal fun UpdateReadyDialogContentPreview() = ElementPreview {
     UpdateReadyDialogContent(
         UpdateState(UpdateStage.Ready, UpdateRelease("1.2.0", 202611092, 74000000, "a".repeat(64), "")),
         acknowledgedHash = null,

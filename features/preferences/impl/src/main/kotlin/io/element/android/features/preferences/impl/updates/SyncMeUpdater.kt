@@ -107,29 +107,42 @@ class SyncMeUpdater private constructor(private val context: Context) {
     }
 
     private fun fetchRelease(): UpdateRelease {
-        val connection = URL(activeUpdateMetadataUrl()).openConnection() as HttpsURLConnection
-        try {
-            connection.connectTimeout = 10000
-            connection.readTimeout = 15000
-            connection.instanceFollowRedirects = false
-            connection.useCaches = false
-            connection.setRequestProperty("Accept", "application/vnd.github+json")
-            connection.setRequestProperty("Cache-Control", "no-cache")
-            connection.setRequestProperty("User-Agent", "SyncMe-Android")
-            require(connection.responseCode == 200)
-            val bytes = connection.inputStream.use { stream ->
-                val buffer = ByteArray(MAX_RELEASE_METADATA_BYTES + 1)
-                var total = 0
-                while (total < buffer.size) {
-                    val count = stream.read(buffer, total, buffer.size - total)
-                    if (count < 0) break
-                    total += count
+        var currentUrl = activeUpdateMetadataUrl()
+        val initialHost = URL(currentUrl).host.lowercase()
+        for (hop in 0..2) {
+            val connection = URL(currentUrl).openConnection() as HttpsURLConnection
+            try {
+                connection.connectTimeout = 10000
+                connection.readTimeout = 15000
+                connection.instanceFollowRedirects = false
+                connection.useCaches = false
+                connection.setRequestProperty("Accept", "application/vnd.github+json")
+                connection.setRequestProperty("Cache-Control", "no-cache")
+                connection.setRequestProperty("User-Agent", "SyncMe-Android")
+                val code = connection.responseCode
+                if (code in setOf(301, 302, 307, 308)) {
+                    require(hop < 2)
+                    val next = URL(URL(currentUrl), requireNotNull(connection.getHeaderField("Location")))
+                    require(next.protocol.equals("https", ignoreCase = true) && next.host.lowercase() == initialHost)
+                    currentUrl = next.toString()
+                    continue
                 }
-                require(total <= MAX_RELEASE_METADATA_BYTES)
-                buffer.copyOf(total)
-            }
-            return UpdateRelease.parse(bytes.toString(Charsets.UTF_8))
-        } finally { connection.disconnect() }
+                require(code == 200)
+                val bytes = connection.inputStream.use { stream ->
+                    val buffer = ByteArray(MAX_RELEASE_METADATA_BYTES + 1)
+                    var total = 0
+                    while (total < buffer.size) {
+                        val count = stream.read(buffer, total, buffer.size - total)
+                        if (count < 0) break
+                        total += count
+                    }
+                    require(total <= MAX_RELEASE_METADATA_BYTES)
+                    buffer.copyOf(total)
+                }
+                return UpdateRelease.parse(bytes.toString(Charsets.UTF_8))
+            } finally { connection.disconnect() }
+        }
+        error("Too many metadata redirects")
     }
 
     internal fun retryDownload() {

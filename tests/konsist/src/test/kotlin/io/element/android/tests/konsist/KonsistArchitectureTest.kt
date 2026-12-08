@@ -37,6 +37,14 @@ class KonsistArchitectureTest {
                 "NoopContentValidationState",
                 "CameraPositionState",
                 "CustomSheetState",
+                "MessagesState",
+                "PreferencesRootState",
+                "RoomDetailsState",
+                "RoomMemberListState",
+                "RoomMemberWithIdentityState",
+                "TimelineState",
+                "UpdateState",
+                "UserProfileState",
             )
             .constructors
             .parameters

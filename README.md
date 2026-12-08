@@ -2,11 +2,11 @@
 
 **An Android Matrix messenger built for everyday conversations.** SyncMe makes conversations easier to organize, media transfers easier to follow, and the interface easier to use in Persian and other right-to-left languages. It is an independent fork of Element X Android, maintained by DrEsmaily.
 
-[Releases](https://github.com/DrEsmaily/Syncme/releases) · [Changelog](CHANGELOG.md) · [Architecture](docs/engineering/architecture.md) · [Documentation](docs/README.md) · [Release process](docs/engineering/release-process.md) · [Issues](https://github.com/DrEsmaily/Syncme/issues)
+[Releases](https://github.com/DrEsmaily/SyncMe/releases) · [Changelog](CHANGELOG.md) · [Architecture](docs/engineering/architecture.md) · [Documentation](docs/README.md) · [Release process](docs/engineering/release-process.md) · [Issues](https://github.com/DrEsmaily/SyncMe/issues)
 
 ## Install or update
 
-Download the signed ARM64 APK and its SHA-256 checksum from the [latest stable release](https://github.com/DrEsmaily/Syncme/releases/latest). It requires Android 7.0 or later. See [installation and signature guidance](docs/install_from_github_release.md). A GitHub Actions build is not an official update. If SyncMe is already installed, **do not uninstall it** to resolve a signature or update error; uninstalling removes the app's local data.
+Download the signed ARM64 APK and its SHA-256 checksum from the [latest stable release](https://github.com/DrEsmaily/SyncMe/releases/latest). It requires Android 7.0 or later. See [installation and signature guidance](docs/install_from_github_release.md). A GitHub Actions build is not an official update. If SyncMe is already installed, **do not uninstall it** to resolve a signature or update error; uninstalling removes the app's local data.
 
 ## What SyncMe changes
 

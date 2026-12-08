@@ -21,7 +21,7 @@ import io.element.android.libraries.designsystem.theme.components.Text
 
 @PreviewsDayNight
 @Composable
-internal fun ContentAvoidingTimestampPreview() = ElementPreview {
+internal fun ContentAvoidingLayoutPreview() = ElementPreview {
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         ContentAvoidingLayout(
             modifier = Modifier.width(240.dp),

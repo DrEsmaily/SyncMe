@@ -11,7 +11,7 @@ concurrency:
 jobs:
   resources:
     name: Prepare native libraries and Android resources
-    if: github.repository == 'DrEsmaily/Syncme'
+    if: github.repository == 'DrEsmaily/SyncMe'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -44,7 +44,7 @@ jobs:
   compile:
     name: Compile Kotlin and Java
     needs: resources
-    if: github.repository == 'DrEsmaily/Syncme'
+    if: github.repository == 'DrEsmaily/SyncMe'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -85,7 +85,7 @@ jobs:
   package:
     name: Run R8 and package the APK
     needs: compile
-    if: github.repository == 'DrEsmaily/Syncme'
+    if: github.repository == 'DrEsmaily/SyncMe'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

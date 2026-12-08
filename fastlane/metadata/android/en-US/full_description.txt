@@ -1,4 +1,4 @@
-SyncMe is a free and open-source Android Matrix messenger designed for everyday conversations, maintained at https://github.com/DrEsmaily/Syncme.
+SyncMe is a free and open-source Android Matrix messenger designed for everyday conversations, maintained at https://github.com/DrEsmaily/SyncMe.
 
 Built on the Matrix open standard and Element X Android foundations, SyncMe adds practical improvements for personal chat organization, media transfers, and right-to-left languages:
 

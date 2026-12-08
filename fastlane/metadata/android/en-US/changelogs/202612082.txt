@@ -1,0 +1,4 @@
+SyncMe 1.5.5 (build 287)
+• Direct GitHub Releases update checks and verified resumable downloads
+• Unified io.syncme.app package identity
+• Hardened diagnostics authorization and lifecycle safety

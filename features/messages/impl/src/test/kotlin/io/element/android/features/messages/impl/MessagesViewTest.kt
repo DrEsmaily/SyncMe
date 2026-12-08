@@ -31,6 +31,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.text.AnnotatedString
+import com.google.common.truth.Truth.assertWithMessage
 import io.element.android.emojibasebindings.Emoji
 import io.element.android.emojibasebindings.EmojibaseCategory
 import io.element.android.features.messages.impl.actionlist.ActionListEvent
@@ -210,9 +211,9 @@ class MessagesViewTest : RobolectricTest() {
             .joinToString { "${it.width}x${it.height},placed=${it.isPlaced}" }
         val geometry = "Image=$imageBounds bubble=$bubble imagePlaced=${imageNode.layoutInfo.isPlaced} bubblePlaced=${bubbleNode.layoutInfo.isPlaced} parents=$path"
         val inset = 8f * pixelsPerDp
-        com.google.common.truth.Truth.assertWithMessage(geometry).that(imageBounds.left - bubble.left).isAtLeast(inset - 1f)
-        com.google.common.truth.Truth.assertWithMessage(geometry).that(bubble.right - imageBounds.right).isAtLeast(inset - 1f)
-        com.google.common.truth.Truth.assertWithMessage(geometry).that(imageBounds.top - bubble.top).isAtLeast(inset - 1f)
+        assertWithMessage(geometry).that(imageBounds.left - bubble.left).isAtLeast(inset - 1f)
+        assertWithMessage(geometry).that(bubble.right - imageBounds.right).isAtLeast(inset - 1f)
+        assertWithMessage(geometry).that(imageBounds.top - bubble.top).isAtLeast(inset - 1f)
         image.performClick()
         callback.assertSuccess()
 

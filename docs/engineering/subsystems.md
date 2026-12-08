@@ -26,4 +26,4 @@ Persian calendar conversion is tested independently of screen layout. Calendar c
 
 ## Review evidence
 
-Reviewed builds are listed on the [Releases page](https://github.com/DrEsmaily/Syncme/releases). Check the CI attached to a pull request before treating the imported source as a tested build. Manual device checks above are acceptance procedures, not completed test reports.
+Reviewed builds are listed on the [Releases page](https://github.com/DrEsmaily/SyncMe/releases). Check the CI attached to a pull request before treating the imported source as a tested build. Manual device checks above are acceptance procedures, not completed test reports.

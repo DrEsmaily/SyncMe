@@ -50,6 +50,8 @@ class KonsistComposableTest {
                 "HorizontalFloatingToolbarItem",
                 "HorizontalFloatingToolbarSeparator",
                 "DebugNavStateNodeHost",
+                "PresenceIndicator",
+                "PresenceStatus",
             )
             .assertTrue(
                 additionalMessage =
