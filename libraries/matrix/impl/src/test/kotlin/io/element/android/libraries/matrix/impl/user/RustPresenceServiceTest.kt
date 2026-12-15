@@ -302,17 +302,16 @@ class RustPresenceServiceTest : RobolectricTest() {
                     when (priority) {
                         PresencePriority.HIGH -> 80L
                         PresencePriority.MEDIUM -> 400L
-                        PresencePriority.LOW -> 2_000L
+                        PresencePriority.LOW -> 5_000L
                     }
                 },
                 jitterEnabled = false,
             )
+            delay(50)
             tiered.track(setOf(lowUser), PresencePriority.LOW)
             tiered.track(setOf(highUser), PresencePriority.HIGH)
-            delay(450)
-            val highPolls = requestedUsers.count { it == highUser.value }
+            eventually { requestedUsers.count { it == highUser.value } >= 4 }
             val lowPolls = requestedUsers.count { it == lowUser.value }
-            assertThat(highPolls).isAtLeast(3)
             assertThat(lowPolls).isEqualTo(1)
         } finally {
             tieredScope.cancel()

@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl
@@ -108,6 +109,7 @@ internal class RustPresenceService(
     private val registrations = mutableMapOf<UserId, EnumMap<PresencePriority, Int>>()
     private val queue = PriorityQueue<QueuedSnapshot>()
     private val queuePermits = Channel<Unit>(Channel.UNLIMITED)
+    private val schedulerWakeup = Channel<Unit>(Channel.CONFLATED)
     private val pending = mutableMapOf<Pair<UserId, Long>, PresencePriority>()
     private val observedAtNanos = mutableMapOf<UserId, Long>()
     private val lastAttemptAtNanos = mutableMapOf<UserId, Long>()
@@ -223,6 +225,7 @@ internal class RustPresenceService(
                         running = enabled
                         queue.clear()
                         pending.clear()
+                        schedulerWakeup.tryReceive()
                         if (!synced) {
                             // Never show online indicators when Matrix sync itself is disconnected.
                             mutableStates.value = emptyMap()
@@ -246,7 +249,9 @@ internal class RustPresenceService(
                                     trimSnapshots()
                                     scheduleDueSnapshotsLocked()
                                 }
-                                delay(sleepMillis)
+                                withTimeoutOrNull(sleepMillis) {
+                                    schedulerWakeup.receive()
+                                }
                             }
                         } finally {
                             synchronized(registrations) {
@@ -322,23 +327,32 @@ internal class RustPresenceService(
         }
     }
 
-    fun track(users: Set<UserId>, priority: PresencePriority = PresencePriority.MEDIUM) = synchronized(registrations) {
-        trimSnapshots()
-        val now = nanoClock()
-        users.forEach { user ->
-            val previousPriority = effectivePriorityLocked(user)
-            val tiers = registrations.getOrPut(user) { EnumMap(PresencePriority::class.java) }
-            tiers[priority] = (tiers[priority] ?: 0) + 1
-            val currentPriority = effectivePriorityLocked(user) ?: priority
-            if (running) {
-                val upgradedToHigh = currentPriority == PresencePriority.HIGH && previousPriority != PresencePriority.HIGH
-                val lastObserved = observedAtNanos[user]
-                val needsImmediateFetch = previousPriority == null ||
-                    lastObserved == null ||
-                    (upgradedToHigh && now - lastObserved >= TimeUnit.MILLISECONDS.toNanos(3_000L))
-                if (needsImmediateFetch) {
-                    enqueueLocked(user, currentPriority)
+    fun track(users: Set<UserId>, priority: PresencePriority = PresencePriority.MEDIUM) {
+        synchronized(registrations) {
+            trimSnapshots()
+            val now = nanoClock()
+            var shouldWakeScheduler = false
+            users.forEach { user ->
+                val previousPriority = effectivePriorityLocked(user)
+                val tiers = registrations.getOrPut(user) { EnumMap(PresencePriority::class.java) }
+                tiers[priority] = (tiers[priority] ?: 0) + 1
+                val currentPriority = effectivePriorityLocked(user) ?: priority
+                if (previousPriority == null || currentPriority.ordinal < previousPriority.ordinal) {
+                    shouldWakeScheduler = true
                 }
+                if (running) {
+                    val upgradedToHigh = currentPriority == PresencePriority.HIGH && previousPriority != PresencePriority.HIGH
+                    val lastObserved = observedAtNanos[user]
+                    val needsImmediateFetch = previousPriority == null ||
+                        lastObserved == null ||
+                        (upgradedToHigh && now - lastObserved >= TimeUnit.MILLISECONDS.toNanos(3_000L))
+                    if (needsImmediateFetch) {
+                        enqueueLocked(user, currentPriority)
+                    }
+                }
+            }
+            if (running && shouldWakeScheduler) {
+                schedulerWakeup.trySend(Unit)
             }
         }
     }
