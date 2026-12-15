@@ -23,10 +23,16 @@ import io.element.android.libraries.matrix.api.tracing.LogLevel
 import io.element.android.libraries.matrix.api.tracing.TraceLogPack
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.CustomRoomTag
+import io.element.android.libraries.preferences.api.store.DEFAULT_CUSTOM_ROOM_TAG_ICON
+import io.element.android.libraries.preferences.api.store.MAX_CUSTOM_ROOM_TAGS
+import io.element.android.libraries.preferences.api.store.MAX_CUSTOM_ROOM_TAG_NAME_LENGTH
 import io.element.android.libraries.preferences.api.store.NotificationSound
 import io.element.android.libraries.preferences.api.store.NotificationSound.Companion.toStored
 import io.element.android.libraries.preferences.api.store.NotificationSoundChannelConfig
 import io.element.android.libraries.preferences.api.store.PreferenceDataStoreFactory
+import io.element.android.libraries.preferences.api.store.sanitizeCustomRoomTagIcon
+import io.element.android.libraries.preferences.api.store.takeCodePoints
+import java.security.MessageDigest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -50,6 +56,7 @@ private val callRingtoneDisplayNameKey = stringPreferencesKey("notificationCallR
 private val customRoomTagsKey = stringPreferencesKey("syncmeCustomRoomTags")
 private val activeCustomRoomTagIdKey = stringPreferencesKey("syncmeActiveCustomRoomTagId")
 private val activeCustomRoomTagIdsKey = stringSetPreferencesKey("syncmeActiveCustomRoomTagIds")
+private val legacyCustomTagsOwnerKey = stringPreferencesKey("syncmeCustomRoomTagsLegacyOwner")
 
 // URLs never contain a newline, so it is a safe delimiter to persist an ordered list in a single String.
 private const val HOMESERVER_HISTORY_DELIMITER = "\n"
@@ -57,8 +64,6 @@ private const val MAX_HOMESERVER_HISTORY_SIZE = 20
 private const val CUSTOM_TAG_RECORD_SEPARATOR = "\n"
 private const val CUSTOM_TAG_FIELD_SEPARATOR = "\t"
 private const val CUSTOM_TAG_ROOM_SEPARATOR = "\u001f"
-private const val MAX_CUSTOM_ROOM_TAGS = 30
-private const val MAX_CUSTOM_ROOM_TAG_NAME_LENGTH = 32
 
 @ContributesBinding(AppScope::class)
 class DefaultAppPreferencesStore(
@@ -281,94 +286,97 @@ class DefaultAppPreferencesStore(
         )
     }
 
-    override fun getCustomRoomTagsFlow(): Flow<List<CustomRoomTag>> {
-        return store.data.map { prefs -> prefs.readCustomRoomTags() }
+    override fun getCustomRoomTagsFlow(accountId: String): Flow<List<CustomRoomTag>> {
+        return store.data.map { prefs -> prefs.readCustomRoomTags(accountId) }
     }
 
-    override fun getActiveCustomRoomTagIdFlow(): Flow<String?> {
-        return getActiveCustomRoomTagIdsFlow().map { it.firstOrNull() }
+    override fun getActiveCustomRoomTagIdFlow(accountId: String): Flow<String?> {
+        return getActiveCustomRoomTagIdsFlow(accountId).map { it.firstOrNull() }
     }
 
-    private fun Preferences.readActiveCustomRoomTagIds(): Set<String> {
-        val saved = this[activeCustomRoomTagIdsKey] ?: setOfNotNull(this[activeCustomRoomTagIdKey])
-        return saved.intersect(readCustomRoomTags().map { it.id }.toSet())
-    }
+    override fun getActiveCustomRoomTagIdsFlow(accountId: String): Flow<Set<String>> =
+        store.data.map { it.readActiveCustomRoomTagIds(accountId) }
 
-    override fun getActiveCustomRoomTagIdsFlow(): Flow<Set<String>> = store.data.map { it.readActiveCustomRoomTagIds() }
-
-    override suspend fun toggleActiveCustomRoomTag(tagId: String) {
+    override suspend fun toggleActiveCustomRoomTag(tagId: String, accountId: String) {
         store.edit { prefs ->
-            if (prefs.readCustomRoomTags().none { it.id == tagId }) return@edit
-            val active = prefs.readActiveCustomRoomTagIds()
-            prefs[activeCustomRoomTagIdsKey] = if (tagId in active) active - tagId else active + tagId
-            prefs.remove(activeCustomRoomTagIdKey)
+            prefs.ensureAccountTagsInitialized(accountId)
+            if (prefs.readCustomRoomTags(accountId).none { it.id == tagId }) return@edit
+            val active = prefs.readActiveCustomRoomTagIds(accountId)
+            prefs.writeActiveCustomRoomTagIds(accountId, if (tagId in active) active - tagId else active + tagId)
         }
     }
 
-    override suspend fun clearActiveCustomRoomTags() {
+    override suspend fun clearActiveCustomRoomTags(accountId: String) {
         store.edit { prefs ->
-            prefs[activeCustomRoomTagIdsKey] = emptySet()
-            prefs.remove(activeCustomRoomTagIdKey)
+            prefs.ensureAccountTagsInitialized(accountId)
+            prefs.writeActiveCustomRoomTagIds(accountId, emptySet())
         }
     }
 
-    override suspend fun createCustomRoomTag(name: String, icon: String): String? {
-        val normalizedName = name.trim().take(MAX_CUSTOM_ROOM_TAG_NAME_LENGTH)
+    override suspend fun createCustomRoomTag(name: String, icon: String, accountId: String): String? {
+        val normalizedName = name.trim().takeCodePoints(MAX_CUSTOM_ROOM_TAG_NAME_LENGTH)
         if (normalizedName.isBlank()) return null
+        val sanitizedIcon = sanitizeCustomRoomTagIcon(icon)
         var createdId: String? = null
         store.edit { prefs ->
-            val existing = prefs.readCustomRoomTags()
+            prefs.ensureAccountTagsInitialized(accountId)
+            val existing = prefs.readCustomRoomTags(accountId)
             if (existing.size >= MAX_CUSTOM_ROOM_TAGS) return@edit
             if (existing.any { it.name.equals(normalizedName, ignoreCase = true) }) return@edit
             val id = java.util.UUID.randomUUID().toString()
-            prefs.writeCustomRoomTags(existing + CustomRoomTag(id, normalizedName, emptySet(), icon.take(2)))
+            prefs.writeCustomRoomTags(accountId, existing + CustomRoomTag(id, normalizedName, emptySet(), sanitizedIcon))
             createdId = id
         }
         return createdId
     }
 
-    override suspend fun renameCustomRoomTag(tagId: String, name: String): Boolean {
-        val normalized = name.trim().take(MAX_CUSTOM_ROOM_TAG_NAME_LENGTH)
+    override suspend fun renameCustomRoomTag(tagId: String, name: String, accountId: String): Boolean {
+        val normalized = name.trim().takeCodePoints(MAX_CUSTOM_ROOM_TAG_NAME_LENGTH)
         if (normalized.isBlank()) return false
         var changed = false
         store.edit { prefs ->
-            val tags = prefs.readCustomRoomTags()
+            prefs.ensureAccountTagsInitialized(accountId)
+            val tags = prefs.readCustomRoomTags(accountId)
             if (tags.any { it.id != tagId && it.name.equals(normalized, ignoreCase = true) }) return@edit
             if (tags.none { it.id == tagId }) return@edit
-            prefs.writeCustomRoomTags(tags.map { if (it.id == tagId) it.copy(name = normalized) else it })
+            prefs.writeCustomRoomTags(accountId, tags.map { if (it.id == tagId) it.copy(name = normalized) else it })
             changed = true
         }
         return changed
     }
 
-    override suspend fun clearCustomRoomTagChats(tagId: String) {
+    override suspend fun clearCustomRoomTagChats(tagId: String, accountId: String) {
         store.edit { prefs ->
-            prefs.writeCustomRoomTags(prefs.readCustomRoomTags().map { if (it.id == tagId) it.copy(roomIds = emptySet()) else it })
+            prefs.ensureAccountTagsInitialized(accountId)
+            prefs.writeCustomRoomTags(
+                accountId,
+                prefs.readCustomRoomTags(accountId).map { if (it.id == tagId) it.copy(roomIds = emptySet()) else it },
+            )
         }
     }
 
-    override suspend fun deleteCustomRoomTag(tagId: String) {
+    override suspend fun deleteCustomRoomTag(tagId: String, accountId: String) {
         store.edit { prefs ->
-            val active = prefs.readActiveCustomRoomTagIds() - tagId
-            val updated = prefs.readCustomRoomTags().filterNot { it.id == tagId }
-            prefs.writeCustomRoomTags(updated)
-            prefs[activeCustomRoomTagIdsKey] = active
-            if (prefs[activeCustomRoomTagIdKey] == tagId) {
-                prefs.remove(activeCustomRoomTagIdKey)
-            }
+            prefs.ensureAccountTagsInitialized(accountId)
+            val active = prefs.readActiveCustomRoomTagIds(accountId) - tagId
+            val updated = prefs.readCustomRoomTags(accountId).filterNot { it.id == tagId }
+            prefs.writeCustomRoomTags(accountId, updated)
+            prefs.writeActiveCustomRoomTagIds(accountId, active)
         }
     }
 
-    override suspend fun setActiveCustomRoomTagId(tagId: String?) {
+    override suspend fun setActiveCustomRoomTagId(tagId: String?, accountId: String) {
         store.edit { prefs ->
-            prefs[activeCustomRoomTagIdsKey] = setOfNotNull(tagId).intersect(prefs.readCustomRoomTags().map { it.id }.toSet())
-            prefs.remove(activeCustomRoomTagIdKey)
+            prefs.ensureAccountTagsInitialized(accountId)
+            val validIds = prefs.readCustomRoomTags(accountId).map { it.id }.toSet()
+            prefs.writeActiveCustomRoomTagIds(accountId, setOfNotNull(tagId).intersect(validIds))
         }
     }
 
-    override suspend fun toggleRoomInCustomTag(tagId: String, roomId: String) {
+    override suspend fun toggleRoomInCustomTag(tagId: String, roomId: String, accountId: String) {
         store.edit { prefs ->
-            val updated = prefs.readCustomRoomTags().map { tag ->
+            prefs.ensureAccountTagsInitialized(accountId)
+            val updated = prefs.readCustomRoomTags(accountId).map { tag ->
                 if (tag.id != tagId) {
                     tag
                 } else {
@@ -377,7 +385,7 @@ class DefaultAppPreferencesStore(
                     tag.copy(roomIds = rooms)
                 }
             }
-            prefs.writeCustomRoomTags(updated)
+            prefs.writeCustomRoomTags(accountId, updated)
         }
     }
 
@@ -386,36 +394,110 @@ class DefaultAppPreferencesStore(
     }
 }
 
-private fun Preferences.readCustomRoomTags(): List<CustomRoomTag> {
-    val raw = this[customRoomTagsKey].orEmpty()
+private fun accountKeySuffix(accountId: String): String =
+    MessageDigest.getInstance("SHA-256")
+        .digest(accountId.toByteArray(Charsets.UTF_8))
+        .take(8)
+        .joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
+
+private fun customTagsKeyFor(accountId: String) =
+    if (accountId.isBlank()) customRoomTagsKey else stringPreferencesKey("syncmeCustomRoomTags_${accountKeySuffix(accountId)}")
+
+private fun activeCustomTagIdsKeyFor(accountId: String) =
+    if (accountId.isBlank()) activeCustomRoomTagIdsKey else stringSetPreferencesKey("syncmeActiveCustomRoomTagIds_${accountKeySuffix(accountId)}")
+
+private fun androidx.datastore.preferences.core.MutablePreferences.ensureAccountTagsInitialized(accountId: String) {
+    if (accountId.isBlank()) return
+    val scopedTagsKey = customTagsKeyFor(accountId)
+    if (this[scopedTagsKey] != null) return
+    val legacyOwner = this[legacyCustomTagsOwnerKey]
+    val legacyTags = this[customRoomTagsKey]
+    if (legacyOwner == null && !legacyTags.isNullOrEmpty()) {
+        this[legacyCustomTagsOwnerKey] = accountId
+        this[scopedTagsKey] = legacyTags
+        val legacyActive = this[activeCustomRoomTagIdsKey] ?: setOfNotNull(this[activeCustomRoomTagIdKey])
+        this[activeCustomTagIdsKeyFor(accountId)] = legacyActive
+        remove(customRoomTagsKey)
+        remove(activeCustomRoomTagIdsKey)
+        remove(activeCustomRoomTagIdKey)
+    } else {
+        this[scopedTagsKey] = ""
+    }
+}
+
+private fun Preferences.readActiveCustomRoomTagIds(accountId: String): Set<String> {
+    val validTagIds = readCustomRoomTags(accountId).map { it.id }.toSet()
+    if (accountId.isBlank()) {
+        val saved = this[activeCustomRoomTagIdsKey] ?: setOfNotNull(this[activeCustomRoomTagIdKey])
+        return saved.intersect(validTagIds)
+    }
+    val scopedTagsKey = customTagsKeyFor(accountId)
+    val saved = if (this[scopedTagsKey] != null) {
+        this[activeCustomTagIdsKeyFor(accountId)].orEmpty()
+    } else if (this[legacyCustomTagsOwnerKey] == null || this[legacyCustomTagsOwnerKey] == accountId) {
+        this[activeCustomRoomTagIdsKey] ?: setOfNotNull(this[activeCustomRoomTagIdKey])
+    } else {
+        emptySet()
+    }
+    return saved.intersect(validTagIds)
+}
+
+private fun androidx.datastore.preferences.core.MutablePreferences.writeActiveCustomRoomTagIds(
+    accountId: String,
+    activeIds: Set<String>,
+) {
+    this[activeCustomTagIdsKeyFor(accountId)] = activeIds
+    if (accountId.isBlank()) {
+        remove(activeCustomRoomTagIdKey)
+    }
+}
+
+private fun Preferences.readCustomRoomTags(accountId: String): List<CustomRoomTag> {
+    val raw = if (accountId.isBlank()) {
+        this[customRoomTagsKey].orEmpty()
+    } else {
+        val scopedKey = customTagsKeyFor(accountId)
+        this[scopedKey] ?: if (this[legacyCustomTagsOwnerKey] == null || this[legacyCustomTagsOwnerKey] == accountId) {
+            this[customRoomTagsKey].orEmpty()
+        } else {
+            ""
+        }
+    }
     if (raw.isEmpty()) return emptyList()
     return raw.split(CUSTOM_TAG_RECORD_SEPARATOR)
         .mapNotNull { record ->
             val parts = record.split(CUSTOM_TAG_FIELD_SEPARATOR, limit = 4)
             if (parts.size < 2) return@mapNotNull null
             val id = parts[0]
-            val name = parts[1]
+            val name = parts[1].takeCodePoints(MAX_CUSTOM_ROOM_TAG_NAME_LENGTH)
             if (id.isBlank() || name.isBlank()) return@mapNotNull null
             val roomIds = parts.getOrNull(2)
                 .orEmpty()
                 .split(CUSTOM_TAG_ROOM_SEPARATOR)
                 .filter { it.isNotEmpty() }
                 .toSet()
-            CustomRoomTag(id = id, name = name, roomIds = roomIds, icon = parts.getOrNull(3)?.takeIf { it.isNotBlank() } ?: "◈")
+            val icon = parts.getOrNull(3)?.let(::sanitizeCustomRoomTagIcon) ?: DEFAULT_CUSTOM_ROOM_TAG_ICON
+            CustomRoomTag(id = id, name = name, roomIds = roomIds, icon = icon)
         }
         .take(MAX_CUSTOM_ROOM_TAGS)
 }
 
-private fun androidx.datastore.preferences.core.MutablePreferences.writeCustomRoomTags(tags: List<CustomRoomTag>) {
-    this[customRoomTagsKey] = tags.take(MAX_CUSTOM_ROOM_TAGS).joinToString(CUSTOM_TAG_RECORD_SEPARATOR) { tag ->
+private fun androidx.datastore.preferences.core.MutablePreferences.writeCustomRoomTags(
+    accountId: String,
+    tags: List<CustomRoomTag>,
+) {
+    this[customTagsKeyFor(accountId)] = tags.take(MAX_CUSTOM_ROOM_TAGS).joinToString(CUSTOM_TAG_RECORD_SEPARATOR) { tag ->
         val safeName = tag.name
             .replace(CUSTOM_TAG_FIELD_SEPARATOR, " ")
             .replace(CUSTOM_TAG_RECORD_SEPARATOR, " ")
-            .take(MAX_CUSTOM_ROOM_TAG_NAME_LENGTH)
+            .takeCodePoints(MAX_CUSTOM_ROOM_TAG_NAME_LENGTH)
         val safeRooms = tag.roomIds
             .map { it.replace(CUSTOM_TAG_ROOM_SEPARATOR, "") }
             .joinToString(CUSTOM_TAG_ROOM_SEPARATOR)
-        listOf(tag.id, safeName, safeRooms, tag.icon.replace(CUSTOM_TAG_FIELD_SEPARATOR, "").replace(CUSTOM_TAG_RECORD_SEPARATOR, "")).joinToString(CUSTOM_TAG_FIELD_SEPARATOR)
+        val safeIcon = sanitizeCustomRoomTagIcon(tag.icon)
+            .replace(CUSTOM_TAG_FIELD_SEPARATOR, "")
+            .replace(CUSTOM_TAG_RECORD_SEPARATOR, "")
+        listOf(tag.id, safeName, safeRooms, safeIcon).joinToString(CUSTOM_TAG_FIELD_SEPARATOR)
     }
 }
 

@@ -3,6 +3,15 @@
 All notable changes to **SyncMe for Android** are documented in this file.
 Official signed ARM64 packages and exact build-source archives are published on [GitHub Releases](https://github.com/DrEsmaily/SyncMe/releases).
 
+## [1.5.6] - Build 288 (2026-12-15)
+
+### Changed
+- **Presence accuracy, caching, and battery optimization:** Replace uniform polling with `HIGH`/`MEDIUM`/`LOW` priority tiers (preserving caller order without alphabetical bias), retain fresh cached states across transient HTTP/429 glitches and brief background transitions (`stale-while-revalidate`), detect local foreground inactivity to publish `unavailable` (Away) and honor `sharePresence` opt-out (`offline`), map sustained idle server responses to `Away`, retry once on HTTP 401 after token refresh, reuse the shared `OkHttpClient` TLS/proxy configuration, and format minute-level last-seen labels via Android plural resources with a live 1-minute ticker.
+- **Group closure safety (`Close group for everyone`):** Require a complete `Ready` member snapshot (loading full membership even in rooms above 128 members for moderators), run bans in `sessionCoroutineScope` so screen departure cannot abort mid-operation, report structured partial failures without leaking raw exception text, and only leave once all moderatable members are banned.
+- **In-app updater reliability:** Move `SharedPreferences` and `PackageManager` initialization off the main thread, coordinate `task` and `downloadId` thread-safely, throttle automatic foreground checks to 6 hours with `ETag`/`If-None-Match` (`304`) caching, parse predeclared `versionCode` from GitHub Release notes, allow redirects to custom `SYNCME_UPDATE_APK_PREFIX` hosts, preserve `acknowledged_prompt` across download/verify failures while acknowledging installs only after launcher start, and clean up obsolete APKs.
+- **Per-account personal tags & localization:** Isolate custom room tags and active tag selections per `SessionId` (migrating legacy tags once to the first active account), enforce the 3-tag limit atomically with unified 20-code-point emoji-safe truncation, localize SyncMe tag-manager and group-closure strings, and fix multi-item gallery upload progress calculation in `TimelinePresenter`.
+- **Diagnostics, TLS, formatter performance, and CI:** Isolate opt-in TLS/reset native Rust traces outside `cache/logs` so Rageshake reports never include them while restoring default upstream logging when diagnostics are off, evaluate stapled OCSP responses strictly offline, cache `PersianDateFormatter` calendars per thread and day, clean up unused `rustls-platform-verifier` build configuration, enforce monotonic `versionCodeBase` in `check-repository.py`, and expand PR CI to run `matrixui`, `preferences:impl`, `roomdetails:impl`, and `messages:impl` test suites.
+
 ## [1.5.5] - Build 287 (2026-12-08)
 
 ### Changed

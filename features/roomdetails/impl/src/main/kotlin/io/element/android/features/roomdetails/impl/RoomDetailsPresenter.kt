@@ -122,15 +122,25 @@ class RoomDetailsPresenter(
 
         val isDm = roomInfo.isDm
         val membersState by room.membersStateFlow.collectAsState()
-        LaunchedEffect(room.roomId) {
-            if (roomInfo.joinedMembersCount <= 128) room.updateMembers()
+        val permissions by getPermissions()
+        LaunchedEffect(room.roomId, isDm, permissions.canEditRolesAndPermissions) {
+            if (roomInfo.joinedMembersCount <= 128 || (!isDm && permissions.canEditRolesAndPermissions)) {
+                room.updateMembers()
+            }
         }
         val joinedUsers = membersState.joinedRoomMembers().map { it.userId }.toSet()
-        val presenceStates = client.observePresence(joinedUsers)
-        val permissions by getPermissions()
+        val dmMember by room.getDirectRoomMember(membersState)
+        val presenceStates = client.observePresence(
+            users = if (isDm) setOfNotNull(dmMember?.userId) else joinedUsers,
+            priority = if (isDm) {
+                io.element.android.libraries.matrix.api.user.PresencePriority.HIGH
+            } else {
+                io.element.android.libraries.matrix.api.user.PresencePriority.LOW
+            },
+            maxTracked = if (isDm) 1 else 48,
+        )
         val canonicalAlias by remember { derivedStateOf { roomInfo.canonicalAlias } }
         val isEncrypted by remember { derivedStateOf { roomInfo.isEncrypted == true } }
-        val dmMember by room.getDirectRoomMember(membersState)
         val roomMemberDetailsPresenter = roomMemberDetailsPresenter(dmMember?.userId)
         val roomType = getRoomType(dmMember)
         val roomCallState = roomCallStatePresenter.present()
@@ -161,15 +171,22 @@ class RoomDetailsPresenter(
         val roomNotificationSettingsState by room.roomNotificationSettingsStateFlow.collectAsState()
 
         val closingGroup = remember { androidx.compose.runtime.mutableStateOf(false) }
-        val closeGroupError = remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
-        val myPowerLevel = membersState.roomMembers().orEmpty().firstOrNull { it.userId.value == room.sessionId.value }?.powerLevel ?: 0
+        val closeGroupError = remember { androidx.compose.runtime.mutableStateOf<CloseGroupError?>(null) }
+        val isMembersReady = membersState is io.element.android.libraries.matrix.api.room.RoomMembersState.Ready
         val roomMemberList = membersState.roomMembers().orEmpty()
-        val canCloseGroup = !isDm && permissions.canEditRolesAndPermissions &&
-            roomMemberList.filter {
-                it.userId.value != room.sessionId.value &&
-                it.membership in listOf(RoomMembershipState.JOIN, RoomMembershipState.INVITE, RoomMembershipState.KNOCK)
-            }
-                .all { it.powerLevel < myPowerLevel }
+        val myMember = roomMemberList.firstOrNull { it.userId == room.sessionId }
+        val moderatableMembers = roomMemberList.filter {
+            it.userId != room.sessionId &&
+                it.membership in MODERATABLE_MEMBERSHIPS
+        }
+        val hasCompleteJoinedSnapshot = isMembersReady &&
+            roomMemberList.count { it.membership == RoomMembershipState.JOIN }.toLong() >= roomInfo.joinedMembersCount
+        val canCloseGroup = !isDm &&
+            permissions.canEditRolesAndPermissions &&
+            hasCompleteJoinedSnapshot &&
+            myMember != null &&
+            moderatableMembers.isNotEmpty() &&
+            moderatableMembers.all { it.powerLevel < myMember.powerLevel }
 
         val snackbarDispatcher = LocalSnackbarDispatcher.current
         val snackbarMessage by snackbarDispatcher.collectSnackbarMessageAsState()
@@ -177,30 +194,63 @@ class RoomDetailsPresenter(
         fun handleEvent(event: RoomDetailsEvent) {
             when (event) {
                 RoomDetailsEvent.CloseGroupForEveryone -> {
-                    if (canCloseGroup && !closingGroup.value) {
+                    if (!isDm && permissions.canEditRolesAndPermissions && !closingGroup.value) {
                         closingGroup.value = true
                         closeGroupError.value = null
-                        scope.launch(dispatchers.io) {
-                            val members = room.membersStateFlow.value.roomMembers().orEmpty().filter {
-                                it.userId.value != room.sessionId.value &&
-                                    it.membership in listOf(RoomMembershipState.JOIN, RoomMembershipState.INVITE, RoomMembershipState.KNOCK)
-                            }
-                            val power =
-                                room.membersStateFlow.value.roomMembers().orEmpty().firstOrNull { it.userId.value == room.sessionId.value }?.powerLevel ?: 0
-                            val failure = if (members.any { it.powerLevel >= power }) {
-                                "A member has equal or higher privileges; transfer ownership or lower their role first."
-                            } else {
-                                members.firstNotNullOfOrNull { member ->
-                                    val result = room.banUser(member.userId, reason = "Group closed by administrator")
-                                    result.exceptionOrNull()?.message?.let { "${member.userId.value}: $it" }
+                        client.sessionCoroutineScope.launch(dispatchers.io) {
+                            try {
+                                if (room.membersStateFlow.value !is io.element.android.libraries.matrix.api.room.RoomMembersState.Ready) {
+                                    room.updateMembers()
                                 }
+                                val latestState = room.membersStateFlow.value
+                                val latestInfo = room.roomInfoFlow.value
+                                val allMembers = latestState.roomMembers().orEmpty()
+                                val loadedJoined = allMembers.count { it.membership == RoomMembershipState.JOIN }.toLong()
+                                val self = allMembers.firstOrNull { it.userId == room.sessionId }
+                                if (latestState !is io.element.android.libraries.matrix.api.room.RoomMembersState.Ready ||
+                                    self == null ||
+                                    loadedJoined < latestInfo.joinedMembersCount
+                                ) {
+                                    closeGroupError.value = CloseGroupError.MembersUnavailable
+                                    return@launch
+                                }
+                                val targets = allMembers.filter {
+                                    it.userId != room.sessionId &&
+                                        it.membership in MODERATABLE_MEMBERSHIPS
+                                }
+                                if (targets.isEmpty()) {
+                                    closeGroupError.value = CloseGroupError.NoModeratableMembers
+                                    return@launch
+                                }
+                                if (targets.any { it.powerLevel >= self.powerLevel }) {
+                                    closeGroupError.value = CloseGroupError.HigherOrEqualRole
+                                    return@launch
+                                }
+                                var bannedCount = 0
+                                var failedCount = 0
+                                for (member in targets) {
+                                    if (room.banUser(member.userId, reason = CLOSE_GROUP_BAN_REASON).isSuccess) {
+                                        bannedCount++
+                                    } else {
+                                        failedCount++
+                                    }
+                                }
+                                if (failedCount == 0 && bannedCount == targets.size) {
+                                    if (scope.coroutineContext[kotlinx.coroutines.Job]?.isActive == true) {
+                                        leaveRoomState.eventSink(LeaveRoomEvent.LeaveRoom(room.roomId, needsConfirmation = false))
+                                    } else {
+                                        room.leave()
+                                    }
+                                } else {
+                                    closeGroupError.value = CloseGroupError.PartialFailure(
+                                        banned = bannedCount,
+                                        total = targets.size,
+                                        failed = failedCount,
+                                    )
+                                }
+                            } finally {
+                                closingGroup.value = false
                             }
-                            if (failure == null) {
-                                leaveRoomState.eventSink(LeaveRoomEvent.LeaveRoom(room.roomId, needsConfirmation = false))
-                            } else {
-                                closeGroupError.value = failure
-                            }
-                            closingGroup.value = false
                         }
                     }
                 }
@@ -354,3 +404,11 @@ class RoomDetailsPresenter(
             }
     }
 }
+
+private val MODERATABLE_MEMBERSHIPS = setOf(
+    RoomMembershipState.JOIN,
+    RoomMembershipState.INVITE,
+    RoomMembershipState.KNOCK,
+)
+
+private const val CLOSE_GROUP_BAN_REASON = "Group closed by administrator"

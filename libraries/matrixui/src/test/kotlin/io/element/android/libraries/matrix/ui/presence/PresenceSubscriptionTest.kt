@@ -7,6 +7,7 @@ package io.element.android.libraries.matrix.ui.presence
 
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.user.PresencePriority
 import org.junit.Test
 
 class PresenceSubscriptionTest {
@@ -50,5 +51,23 @@ class PresenceSubscriptionTest {
         assertThat(counts).containsExactly(b, 1, c, 1)
         second.update(emptySet())
         assertThat(counts).isEmpty()
+    }
+
+    @Test
+    fun `priority upgrade tracks new tier before releasing previous tier`() {
+        val events = mutableListOf<String>()
+        val subscription = PresenceSubscription(
+            track = { users, priority -> events.add("track:${priority.name}:${users.map { it.value }}") },
+            release = { users, priority -> events.add("release:${priority.name}:${users.map { it.value }}") },
+        )
+        subscription.update(setOf(a), PresencePriority.LOW)
+        subscription.update(setOf(a), PresencePriority.HIGH)
+        subscription.dispose()
+        assertThat(events).containsExactly(
+            "track:LOW:[@a:example.org]",
+            "track:HIGH:[@a:example.org]",
+            "release:LOW:[@a:example.org]",
+            "release:HIGH:[@a:example.org]",
+        ).inOrder()
     }
 }

@@ -7,12 +7,14 @@ package io.element.android.libraries.matrix.impl.user
 
 import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.sync.SyncState
+import io.element.android.libraries.matrix.api.user.PresencePriority
 import io.element.android.libraries.matrix.api.user.UserPresence
 import io.element.android.libraries.sessionstorage.api.SessionStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,18 +28,24 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import org.json.JSONObject
 import java.io.IOException
+import java.util.EnumMap
+import java.util.PriorityQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** Bounded presence GETs only: never acknowledges to-device messages owned by SDK sync. */
+internal const val IDLE_ONLINE_TO_AWAY_MILLIS = 300_000L
+
+/** Bounded tiered presence GETs only: never acknowledges to-device messages owned by SDK sync. */
 internal class RustPresenceService(
     homeserver: String,
     private val sessionId: UserId,
@@ -46,19 +54,65 @@ internal class RustPresenceService(
     visibility: StateFlow<Boolean?>,
     private val scope: CoroutineScope,
     private val publishOwnPresence: suspend (String) -> Unit,
-    private val refreshIntervalMillis: (Int) -> Long = { if (it <= 8) 15_000 else 60_000 },
-    private val publicationRetryMillis: Long = 2_000,
-    private val publicationRefreshMillis: Long = 15_000,
-    private val snapshotMaxAgeMillis: Long = 90_000,
+    httpClient: OkHttpClient? = null,
+    userInteractionNanos: StateFlow<Long> = MutableStateFlow(System.nanoTime()),
+    sharePresence: Flow<Boolean> = MutableStateFlow(true),
+    private val refreshIntervalMillis: ((Int) -> Long)? = null,
+    private val tierIntervalMillis: (PresencePriority, Int) -> Long = { priority, total ->
+        when (priority) {
+            PresencePriority.HIGH -> 12_000L
+            PresencePriority.MEDIUM -> if (total <= 16) 25_000L else 40_000L
+            PresencePriority.LOW -> 150_000L
+        }
+    },
+    private val inactivityTimeoutMillis: Long = 180_000L,
+    private val publicationRetryMillis: Long = 2_000L,
+    private val publicationRefreshMillis: Long = 60_000L,
+    private val snapshotMaxAgeMillis: Long = 180_000L,
+    private val maxConsecutiveFailures: Int = 3,
+    private val jitterEnabled: Boolean = true,
+    private val nanoClock: () -> Long = System::nanoTime,
 ) {
-    private val base = homeserver.trimEnd('/').toHttpUrl()
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(5, TimeUnit.SECONDS).readTimeout(40, TimeUnit.SECONDS)
-        .callTimeout(45, TimeUnit.SECONDS).followRedirects(false).followSslRedirects(false).build()
-    private val registrations = mutableMapOf<UserId, Int>()
-    private val snapshots = Channel<Pair<UserId, Long>>(Channel.UNLIMITED)
-    private val pending = mutableSetOf<Pair<UserId, Long>>()
+    private data class QueuedSnapshot(
+        val user: UserId,
+        val epoch: Long,
+        val priority: PresencePriority,
+        val sequence: Long,
+    ) : Comparable<QueuedSnapshot> {
+        override fun compareTo(other: QueuedSnapshot): Int {
+            val byPriority = priority.ordinal.compareTo(other.priority.ordinal)
+            return if (byPriority != 0) byPriority else sequence.compareTo(other.sequence)
+        }
+    }
+
+    private data class OwnPresenceTarget(
+        val foreground: Boolean?,
+        val sync: SyncState,
+        val shareEnabled: Boolean,
+        val userActive: Boolean,
+    )
+
+    private val base = homeserver.trimEnd('/').let { trimmed ->
+        trimmed.toHttpUrlOrNull()
+            ?: if (trimmed.isNotBlank()) "https://$trimmed".toHttpUrlOrNull() else null
+    } ?: "https://localhost".toHttpUrl()
+    private val http = (httpClient?.newBuilder() ?: OkHttpClient.Builder()).apply {
+        interceptors().clear()
+        connectTimeout(5, TimeUnit.SECONDS)
+        readTimeout(10, TimeUnit.SECONDS)
+        callTimeout(12, TimeUnit.SECONDS)
+        followRedirects(false)
+        followSslRedirects(false)
+    }.build()
+
+    private val registrations = mutableMapOf<UserId, EnumMap<PresencePriority, Int>>()
+    private val queue = PriorityQueue<QueuedSnapshot>()
+    private val queuePermits = Channel<Unit>(Channel.UNLIMITED)
+    private val pending = mutableMapOf<Pair<UserId, Long>, PresencePriority>()
     private val observedAtNanos = mutableMapOf<UserId, Long>()
+    private val lastAttemptAtNanos = mutableMapOf<UserId, Long>()
+    private val consecutiveFailures = mutableMapOf<UserId, Int>()
+    private var enqueueSequence = 0L
     private var generation = 0L
     private var running = false
     private val cooldownUntilNanos = AtomicLong(0)
@@ -66,17 +120,30 @@ internal class RustPresenceService(
     val states: StateFlow<Map<UserId, UserPresence>> = mutableStates
 
     init {
-        // Bound HTTP concurrency, rather than creating one coroutine/connection for every group member.
+        // Bound HTTP concurrency, serving HIGH priority (active DM/profile) ahead of LOW group samples.
         repeat(4) {
             scope.launch {
-                for ((user, epoch) in snapshots) {
+                for (permit in queuePermits) {
+                    val item = synchronized(registrations) {
+                        val next = queue.poll() ?: return@synchronized null
+                        if (pending[next.user to next.epoch] != next.priority) null else next
+                    } ?: continue
+                    val (user, epoch, _) = item
                     try {
                         if (!isCurrent(user, epoch)) continue
+                        synchronized(registrations) {
+                            if (isCurrent(user, epoch)) {
+                                lastAttemptAtNanos[user] = nanoClock()
+                            }
+                        }
                         val content = request(user, epoch) ?: continue
                         synchronized(registrations) {
                             if (isCurrent(user, epoch)) {
                                 mutableStates.value += user to presenceFromJson(content, System.currentTimeMillis())
-                                observedAtNanos[user] = System.nanoTime()
+                                val now = nanoClock()
+                                observedAtNanos[user] = now
+                                lastAttemptAtNanos[user] = now
+                                consecutiveFailures.remove(user)
                                 trimSnapshots()
                             }
                         }
@@ -84,13 +151,20 @@ internal class RustPresenceService(
                         throw cancelled
                     } catch (error: Exception) {
                         if (error is RateLimited) {
-                            val until = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(error.retryMs)
+                            val until = nanoClock() + TimeUnit.MILLISECONDS.toNanos(error.retryMs)
                             cooldownUntilNanos.updateAndGet { previous -> maxOf(previous, until) }
                         }
                         synchronized(registrations) {
                             if (isCurrent(user, epoch)) {
-                                mutableStates.value -= user
-                                observedAtNanos.remove(user)
+                                val failures = (consecutiveFailures[user] ?: 0) + 1
+                                consecutiveFailures[user] = failures
+                                trimSnapshots()
+                                // Stale-while-revalidate: keep fresh cached state across transient network/429 glitches,
+                                // and evict only after repeated consecutive failures or snapshot expiry.
+                                if (failures >= maxConsecutiveFailures || user !in observedAtNanos) {
+                                    mutableStates.value -= user
+                                    observedAtNanos.remove(user)
+                                }
                             }
                         }
                     } finally {
@@ -99,61 +173,87 @@ internal class RustPresenceService(
                 }
             }
         }
+
         val stableVisibility = channelFlow {
             visibility.collectLatest { foreground ->
                 if (foreground == false) delay(1_000)
                 send(foreground)
             }
         }.stateIn(scope, SharingStarted.Eagerly, null)
-        scope.launch {
-            combine(stableVisibility, syncState) { foreground, sync -> foreground to sync }
-                .distinctUntilChanged().collectLatest { (foreground, sync) ->
-                if (foreground == null || (foreground && sync != SyncState.Running)) return@collectLatest
-                var retryMillis = publicationRetryMillis
-                while (kotlin.coroutines.coroutineContext.isActive) {
-                    try {
-                        // Native Sliding Sync does not reliably refresh server-side presence.
-                        // Renew only while foreground and syncing; never keep background sessions alive.
-                        publishOwnPresence(if (foreground) "online" else "unavailable")
-                        if (!foreground) break
-                        retryMillis = publicationRetryMillis
-                        delay(publicationRefreshMillis)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        // Retry transient failures even if visibility and sync remain unchanged.
-                        // collectLatest cancels this retry when the desired state changes.
-                        delay(retryMillis)
-                        retryMillis = (retryMillis * 2).coerceAtMost(30_000)
-                    }
+
+        val sharePresenceState = sharePresence
+            .distinctUntilChanged()
+            .stateIn(scope, SharingStarted.Eagerly, true)
+
+        val isUserActive = channelFlow {
+            userInteractionNanos.collectLatest { lastNanos ->
+                send(true)
+                if (inactivityTimeoutMillis in 1 until Long.MAX_VALUE) {
+                    val elapsedMs = TimeUnit.NANOSECONDS.toMillis((nanoClock() - lastNanos).coerceAtLeast(0L))
+                    delay((inactivityTimeoutMillis - elapsedMs).coerceAtLeast(0L))
+                    send(false)
                 }
             }
-        }
+        }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, true)
+
         scope.launch {
-            combine(syncState, stableVisibility) { sync, foreground -> sync == SyncState.Running && foreground == true }
-                .distinctUntilChanged().collectLatest { enabled ->
+            combine(stableVisibility, syncState, sharePresenceState, isUserActive) { foreground, sync, share, active ->
+                OwnPresenceTarget(foreground, sync, share, active)
+            }.distinctUntilChanged().collectLatest { target ->
+                if (target.foreground == null) return@collectLatest
+                if (!target.shareEnabled) {
+                    if (target.sync != SyncState.Running) return@collectLatest
+                    publishWithRetry("offline", renew = false)
+                    return@collectLatest
+                }
+                if (target.foreground && target.sync != SyncState.Running) return@collectLatest
+                val desired = if (target.foreground && target.userActive) "online" else "unavailable"
+                publishWithRetry(desired, renew = desired == "online")
+            }
+        }
+
+        scope.launch {
+            combine(syncState, stableVisibility) { sync, foreground -> sync to foreground }
+                .distinctUntilChanged()
+                .collectLatest { (sync, foreground) ->
+                    val synced = sync == SyncState.Running
+                    val enabled = synced && foreground == true
                     synchronized(registrations) {
                         generation++
                         running = enabled
-                        mutableStates.value = emptyMap()
-                        observedAtNanos.clear()
+                        queue.clear()
+                        pending.clear()
+                        if (!synced) {
+                            // Never show online indicators when Matrix sync itself is disconnected.
+                            mutableStates.value = emptyMap()
+                            observedAtNanos.clear()
+                            lastAttemptAtNanos.clear()
+                            consecutiveFailures.clear()
+                        } else {
+                            // Across background/foreground transitions while synced, drop only expired snapshots
+                            // so returning screens render fresh cached presence immediately without flickering.
+                            trimSnapshots()
+                            if (enabled) {
+                                // Force an immediate background revalidation on resume while keeping fresh cache visible.
+                                lastAttemptAtNanos.clear()
+                            }
+                        }
                     }
                     if (enabled) {
                         try {
                             while (kotlin.coroutines.coroutineContext.isActive) {
-                                val count = synchronized(registrations) {
+                                val sleepMillis = synchronized(registrations) {
                                     trimSnapshots()
-                                    registrations.keys.forEach(::enqueue)
-                                    registrations.size
+                                    scheduleDueSnapshotsLocked()
                                 }
-                                delay(refreshIntervalMillis(count))
+                                delay(sleepMillis)
                             }
                         } finally {
                             synchronized(registrations) {
                                 generation++
                                 running = false
-                                mutableStates.value = emptyMap()
-                                observedAtNanos.clear()
+                                queue.clear()
+                                pending.clear()
                             }
                         }
                     }
@@ -161,27 +261,98 @@ internal class RustPresenceService(
         }
     }
 
-    // Called only while holding registrations' monitor. Do not accumulate refreshes for slow users.
-    private fun enqueue(user: UserId) {
-        val entry = user to generation
-        if (pending.add(entry)) snapshots.trySend(entry)
-    }
-
-    fun track(users: Set<UserId>) = synchronized(registrations) {
-        trimSnapshots()
-        users.forEach { user ->
-            val count = registrations[user] ?: 0
-            registrations[user] = count + 1
-            if (count == 0 && running) enqueue(user)
+    private suspend fun publishWithRetry(desiredState: String, renew: Boolean) {
+        var retryMillis = publicationRetryMillis
+        while (kotlin.coroutines.coroutineContext.isActive) {
+            try {
+                publishOwnPresence(desiredState)
+                if (!renew) break
+                retryMillis = publicationRetryMillis
+                delay(publicationRefreshMillis)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                delay(retryMillis)
+                retryMillis = (retryMillis * 2).coerceAtMost(30_000L)
+            }
         }
     }
 
-    fun release(users: Set<UserId>) = synchronized(registrations) {
-        users.forEach { user ->
-            val count = registrations[user] ?: return@forEach
-            if (count > 1) {
-                registrations[user] = count - 1
+    private fun effectivePriorityLocked(user: UserId): PresencePriority? {
+        val tiers = registrations[user] ?: return null
+        return PresencePriority.entries.firstOrNull { (tiers[it] ?: 0) > 0 }
+    }
+
+    private fun effectiveIntervalMillisLocked(user: UserId, priority: PresencePriority): Long {
+        val baseMillis = refreshIntervalMillis?.invoke(registrations.size)
+            ?: tierIntervalMillis(priority, registrations.size)
+        if (!jitterEnabled || refreshIntervalMillis != null) return baseMillis
+        val bucket = (user.value.hashCode() and 0xFF) / 255.0
+        return (baseMillis * (0.92 + bucket * 0.16)).toLong().coerceAtLeast(1_000L)
+    }
+
+    private fun scheduleDueSnapshotsLocked(): Long {
+        if (registrations.isEmpty()) return 2_000L
+        val now = nanoClock()
+        var nextWaitMillis = 5_000L
+        for (user in registrations.keys) {
+            val priority = effectivePriorityLocked(user) ?: continue
+            val intervalMillis = effectiveIntervalMillisLocked(user, priority)
+            val intervalNanos = TimeUnit.MILLISECONDS.toNanos(intervalMillis)
+            val referenceNanos = lastAttemptAtNanos[user] ?: observedAtNanos[user]
+            if (referenceNanos == null || now - referenceNanos >= intervalNanos) {
+                enqueueLocked(user, priority)
+                nextWaitMillis = minOf(nextWaitMillis, intervalMillis.coerceIn(25L, 5_000L))
             } else {
+                val remainingMillis = TimeUnit.NANOSECONDS.toMillis(intervalNanos - (now - referenceNanos))
+                nextWaitMillis = minOf(nextWaitMillis, remainingMillis.coerceAtLeast(25L))
+            }
+        }
+        return nextWaitMillis.coerceIn(25L, 5_000L)
+    }
+
+    // Called only while holding registrations' monitor.
+    private fun enqueueLocked(user: UserId, priority: PresencePriority) {
+        val key = user to generation
+        val existing = pending[key]
+        if (existing == null || priority.ordinal < existing.ordinal) {
+            pending[key] = priority
+            queue.add(QueuedSnapshot(user, generation, priority, enqueueSequence++))
+            queuePermits.trySend(Unit)
+        }
+    }
+
+    fun track(users: Set<UserId>, priority: PresencePriority = PresencePriority.MEDIUM) = synchronized(registrations) {
+        trimSnapshots()
+        val now = nanoClock()
+        users.forEach { user ->
+            val previousPriority = effectivePriorityLocked(user)
+            val tiers = registrations.getOrPut(user) { EnumMap(PresencePriority::class.java) }
+            tiers[priority] = (tiers[priority] ?: 0) + 1
+            val currentPriority = effectivePriorityLocked(user) ?: priority
+            if (running) {
+                val upgradedToHigh = currentPriority == PresencePriority.HIGH && previousPriority != PresencePriority.HIGH
+                val lastObserved = observedAtNanos[user]
+                val needsImmediateFetch = previousPriority == null ||
+                    lastObserved == null ||
+                    (upgradedToHigh && now - lastObserved >= TimeUnit.MILLISECONDS.toNanos(3_000L))
+                if (needsImmediateFetch) {
+                    enqueueLocked(user, currentPriority)
+                }
+            }
+        }
+    }
+
+    fun release(users: Set<UserId>, priority: PresencePriority = PresencePriority.MEDIUM) = synchronized(registrations) {
+        users.forEach { user ->
+            val tiers = registrations[user] ?: return@forEach
+            val count = tiers[priority] ?: return@forEach
+            if (count > 1) {
+                tiers[priority] = count - 1
+            } else {
+                tiers.remove(priority)
+            }
+            if (tiers.isEmpty()) {
                 registrations.remove(user)
             }
         }
@@ -191,7 +362,7 @@ internal class RustPresenceService(
     // Called only while holding registrations' monitor. Returning rows can reuse a fresh
     // server response, but scrolling never extends its age or keeps unlimited users cached.
     private fun trimSnapshots() {
-        val oldest = System.nanoTime() - TimeUnit.MILLISECONDS.toNanos(snapshotMaxAgeMillis)
+        val oldest = nanoClock() - TimeUnit.MILLISECONDS.toNanos(snapshotMaxAgeMillis)
         val fresh = observedAtNanos.filterValues { it >= oldest }
         val recentInactive = fresh.entries
             .filter { it.key !in registrations }
@@ -201,6 +372,8 @@ internal class RustPresenceService(
             .toSet()
         val retained = fresh.keys.filter { it in registrations || it in recentInactive }.toSet()
         observedAtNanos.keys.retainAll(retained)
+        lastAttemptAtNanos.keys.retainAll(registrations.keys)
+        consecutiveFailures.keys.retainAll(registrations.keys)
         mutableStates.value = mutableStates.value.filterKeys { it in retained }
     }
 
@@ -209,28 +382,50 @@ internal class RustPresenceService(
     }
 
     private suspend fun request(user: UserId, epoch: Long): JSONObject? {
-        delay(((cooldownUntilNanos.get() - System.nanoTime()) / 1_000_000).coerceAtLeast(0))
+        delay(((cooldownUntilNanos.get() - nanoClock()) / 1_000_000).coerceAtLeast(0))
         if (!isCurrent(user, epoch)) return null
         val session = sessionStore.getSession(sessionId.value) ?: return null
         if (!isCurrent(user, epoch)) return null
         val url = base.newBuilder().addPathSegments("_matrix/client/v3/presence")
             .addPathSegment(user.value).addPathSegment("status").build()
-        return suspendCancellableCoroutine { continuation ->
-            val call = http.newCall(Request.Builder().url(url).header("Authorization", "Bearer ${session.accessToken}").build())
+        return try {
+            executeGet(url, session.accessToken)
+        } catch (unauthorized: Unauthorized) {
+            // Token may have just been refreshed by the Matrix SDK; re-read SessionStore once before failing.
+            delay(150)
+            if (!isCurrent(user, epoch)) return null
+            val refreshed = sessionStore.getSession(sessionId.value) ?: throw unauthorized
+            if (refreshed.accessToken == session.accessToken) throw unauthorized
+            executeGet(url, refreshed.accessToken)
+        }
+    }
+
+    private suspend fun executeGet(url: HttpUrl, accessToken: String): JSONObject =
+        suspendCancellableCoroutine { continuation ->
+            val call = http.newCall(
+                Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $accessToken")
+                    .build(),
+            )
             call.timeout().timeout(5, TimeUnit.SECONDS)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
                     if (continuation.isActive) continuation.resumeWithException(e)
                 }
+
                 override fun onResponse(call: Call, response: Response) {
                     try {
                         val content = response.use {
                             val body = it.body.string()
+                            if (it.code == 401) throw Unauthorized()
                             if (it.code == 429) {
                                 throw RateLimited(
-                                runCatching { JSONObject(body).optLong("retry_after_ms", 15_000) }.getOrDefault(15_000).coerceIn(2_000, 120_000),
-                            )
+                                    runCatching { JSONObject(body).optLong("retry_after_ms", 15_000) }
+                                        .getOrDefault(15_000)
+                                        .coerceIn(2_000, 120_000),
+                                )
                             }
                             if (!it.isSuccessful) throw IOException("Presence HTTP ${it.code}")
                             JSONObject(body)
@@ -242,13 +437,21 @@ internal class RustPresenceService(
                 }
             })
         }
-    }
 
     private class RateLimited(val retryMs: Long) : IOException()
+    private class Unauthorized : IOException("Presence HTTP 401")
 }
 
 internal fun presenceFromJson(content: JSONObject, nowMillis: Long): UserPresence = when (content.optString("presence")) {
-    "online" -> UserPresence.Online
+    "online" -> {
+        val currentlyActive = content.optBoolean("currently_active", true)
+        val idleMillis = content.optLong("last_active_ago", -1L)
+        if (!currentlyActive && idleMillis in IDLE_ONLINE_TO_AWAY_MILLIS..nowMillis) {
+            UserPresence.Away
+        } else {
+            UserPresence.Online
+        }
+    }
     "unavailable" -> UserPresence.Away
     "offline" -> {
         val elapsed = content.optLong("last_active_ago", -1L)

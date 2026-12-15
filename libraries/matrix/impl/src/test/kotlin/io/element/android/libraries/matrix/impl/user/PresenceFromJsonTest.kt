@@ -13,8 +13,26 @@ import org.junit.Test
 
 class PresenceFromJsonTest : RobolectricTest() {
     @Test
-    fun `only explicit online and unavailable map to online and away`() {
+    fun `explicit online and unavailable map to online and away with sustained server inactivity promotion`() {
         assertThat(presenceFromJson(JSONObject("""{"presence":"online","currently_active":false}"""), 1000)).isEqualTo(UserPresence.Online)
+        assertThat(
+            presenceFromJson(
+                JSONObject("""{"presence":"online","currently_active":false,"last_active_ago":120000}"""),
+                1_000_000,
+            ),
+        ).isEqualTo(UserPresence.Online)
+        assertThat(
+            presenceFromJson(
+                JSONObject("""{"presence":"online","currently_active":false,"last_active_ago":300000}"""),
+                1_000_000,
+            ),
+        ).isEqualTo(UserPresence.Away)
+        assertThat(
+            presenceFromJson(
+                JSONObject("""{"presence":"online","currently_active":true,"last_active_ago":600000}"""),
+                1_000_000,
+            ),
+        ).isEqualTo(UserPresence.Online)
         assertThat(presenceFromJson(JSONObject("""{"presence":"unavailable"}"""), 1000)).isEqualTo(UserPresence.Away)
         assertThat(presenceFromJson(JSONObject(), 1000)).isEqualTo(UserPresence.Unknown)
         assertThat(presenceFromJson(JSONObject("""{"presence":"busy"}"""), 1000)).isEqualTo(UserPresence.Unknown)

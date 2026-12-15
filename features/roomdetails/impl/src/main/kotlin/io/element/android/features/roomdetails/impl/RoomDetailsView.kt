@@ -36,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -95,6 +96,7 @@ import io.element.android.libraries.matrix.ui.model.toText
 import io.element.android.libraries.matrix.ui.presence.toPresenceText
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.testtags.testTag
+import io.element.android.libraries.ui.strings.CommonPlurals
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.services.analytics.compose.LocalAnalyticsService
 import io.element.android.services.analyticsproviders.api.trackers.captureInteraction
@@ -132,20 +134,20 @@ fun RoomDetailsView(
     if (showCloseGroupConfirmation) {
         AlertDialog(
             onDismissRequest = { if (!state.closingGroup) showCloseGroupConfirmation = false },
-            title = { androidx.compose.material3.Text("Close group for everyone?") },
+            title = { Text(stringResource(CommonStrings.syncme_close_group_confirm_title)) },
             text = {
-                androidx.compose.material3.Text(
-                "All members you can moderate will be banned and you will leave. This does not erase past messages, downloaded files or federated copies. This action cannot be undone automatically."
-            )
+                Text(stringResource(CommonStrings.syncme_close_group_confirm_body))
             },
             confirmButton = {
                 TextButton(enabled = !state.closingGroup, onClick = {
                     showCloseGroupConfirmation = false
                     state.eventSink(RoomDetailsEvent.CloseGroupForEveryone)
-                }) { androidx.compose.material3.Text("Close group") }
+                }) { Text(stringResource(CommonStrings.syncme_close_group_confirm_button)) }
             },
             dismissButton = {
-                TextButton(onClick = { showCloseGroupConfirmation = false }) { androidx.compose.material3.Text("Cancel") }
+                TextButton(onClick = { showCloseGroupConfirmation = false }) {
+                    Text(stringResource(CommonStrings.action_cancel))
+                }
             },
         )
     }
@@ -865,7 +867,7 @@ private fun OtherActionsSection(
     onLeaveRoomClick: () -> Unit,
     canCloseGroup: Boolean,
     closingGroup: Boolean,
-    closeGroupError: String?,
+    closeGroupError: CloseGroupError?,
     onCloseGroupClick: () -> Unit,
     dmOtherMemberDetailsState: UserProfileState?,
 ) {
@@ -886,17 +888,29 @@ private fun OtherActionsSection(
         }
         if (canCloseGroup) {
             ListItem(
-                content = { Text("Close group for everyone") },
+                content = { Text(stringResource(CommonStrings.syncme_close_group_action)) },
                 leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Delete())),
                 style = ListItemStyle.Destructive,
                 onClick = onCloseGroupClick,
             )
         }
         if (closingGroup) {
-            ListItem(content = { Text("Closing group…") })
+            ListItem(content = { Text(stringResource(CommonStrings.syncme_close_group_in_progress)) })
         }
         if (closeGroupError != null) {
-            ListItem(content = { Text("Group closure failed: $closeGroupError") })
+            val errorText = when (closeGroupError) {
+                CloseGroupError.MembersUnavailable -> stringResource(CommonStrings.syncme_close_group_error_members_unavailable)
+                CloseGroupError.NoModeratableMembers -> stringResource(CommonStrings.syncme_close_group_error_no_moderatable_members)
+                CloseGroupError.HigherOrEqualRole -> stringResource(CommonStrings.syncme_close_group_error_higher_role)
+                is CloseGroupError.PartialFailure -> pluralStringResource(
+                    CommonPlurals.syncme_close_group_error_partial,
+                    closeGroupError.total,
+                    closeGroupError.banned,
+                    closeGroupError.total,
+                    closeGroupError.failed,
+                )
+            }
+            ListItem(content = { Text(errorText) })
         }
         ListItem(
             content = {

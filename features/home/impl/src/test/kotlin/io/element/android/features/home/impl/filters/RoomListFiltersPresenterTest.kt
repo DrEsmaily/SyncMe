@@ -26,7 +26,7 @@ class RoomListFiltersPresenterTest {
         val preferences = io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore()
         val first = requireNotNull(preferences.createCustomRoomTag("Family", "TAG"))
         val second = requireNotNull(preferences.createCustomRoomTag("Friends", "TAG"))
-        val presenter = RoomListFiltersPresenter(DefaultFilterSelectionStrategy(), preferences)
+        val presenter = createRoomListFiltersPresenter(appPreferencesStore = preferences)
         presenter.test {
             val initial = awaitItem()
             initial.eventSink(RoomListFiltersEvent.SelectCustomTag(first))
@@ -42,6 +42,32 @@ class RoomListFiltersPresenterTest {
             remaining.eventSink(RoomListFiltersEvent.ClearSelectedFilters)
             advanceUntilIdle()
             assertThat(awaitLastSequentialItem().hasAnyFilterSelected).isFalse()
+        }
+    }
+
+    @Test
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun `rapid concurrent create taps enforce the 3-tag per-account limit and isolate accounts`() = runTest {
+        val preferences = io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore()
+        val alice = io.element.android.libraries.matrix.api.core.SessionId("@alice:example.org")
+        val bob = io.element.android.libraries.matrix.api.core.SessionId("@bob:example.org")
+        val alicePresenter = createRoomListFiltersPresenter(appPreferencesStore = preferences, sessionId = alice)
+        alicePresenter.test {
+            val initial = awaitItem()
+            initial.eventSink(RoomListFiltersEvent.CreateCustomTag("Tag 1", "TAG"))
+            initial.eventSink(RoomListFiltersEvent.CreateCustomTag("Tag 2", "TAG"))
+            initial.eventSink(RoomListFiltersEvent.CreateCustomTag("Tag 3", "TAG"))
+            initial.eventSink(RoomListFiltersEvent.CreateCustomTag("Tag 4", "TAG"))
+            initial.eventSink(RoomListFiltersEvent.CreateCustomTag("Tag 5", "TAG"))
+            advanceUntilIdle()
+            val updated = awaitLastSequentialItem()
+            assertThat(updated.customTags).hasSize(3)
+        }
+        val bobPresenter = createRoomListFiltersPresenter(appPreferencesStore = preferences, sessionId = bob)
+        bobPresenter.test {
+            val bobState = awaitItem()
+            assertThat(bobState.customTags).isEmpty()
+            cancelAndIgnoreRemainingEvents()
         }
     }
 
@@ -163,9 +189,15 @@ private fun filterSelectionState(filter: RoomListFilter, selected: Boolean) = Fi
     isSelected = selected,
 )
 
-private fun TestScope.createRoomListFiltersPresenter(): RoomListFiltersPresenter {
+private fun TestScope.createRoomListFiltersPresenter(
+    appPreferencesStore: io.element.android.libraries.preferences.api.store.AppPreferencesStore =
+        io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore(),
+    sessionId: io.element.android.libraries.matrix.api.core.SessionId =
+        io.element.android.libraries.matrix.api.core.SessionId("@user:example.org"),
+): RoomListFiltersPresenter {
     return RoomListFiltersPresenter(
         filterSelectionStrategy = DefaultFilterSelectionStrategy(),
-        appPreferencesStore = io.element.android.libraries.preferences.test.InMemoryAppPreferencesStore(),
+        appPreferencesStore = appPreferencesStore,
+        sessionId = sessionId,
     )
 }

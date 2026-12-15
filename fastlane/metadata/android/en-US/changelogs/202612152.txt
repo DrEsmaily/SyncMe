@@ -1,0 +1,6 @@
+SyncMe 1.5.6 (build 288)
+• Tiered, non-flickering Online/Away/Last-seen presence with local inactivity Away detection
+• Hardened group closure requiring full Ready member loading and session-scoped bans
+• Non-blocking, ETag-cached GitHub updater preserving dismissals and validating versionCode
+• Account-isolated personal tags with atomic 3-tag limit and emoji-safe truncation
+• Isolated opt-in TLS/reset logs, stapled OCSP checks, album progress, and localized UI

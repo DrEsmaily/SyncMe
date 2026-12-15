@@ -56,6 +56,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.unit.dp
@@ -63,14 +64,21 @@ import androidx.compose.ui.zIndex
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.compound.tokens.generated.CompoundIcons
 import io.element.android.features.home.impl.R
-import io.element.android.libraries.preferences.api.store.CustomRoomTag
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.Icon
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.designsystem.theme.components.TextField
+import io.element.android.libraries.preferences.api.store.CustomRoomTag
+import io.element.android.libraries.preferences.api.store.DEFAULT_CUSTOM_ROOM_TAG_ICON
+import io.element.android.libraries.preferences.api.store.MAX_CUSTOM_ROOM_TAGS
+import io.element.android.libraries.preferences.api.store.MAX_CUSTOM_ROOM_TAG_NAME_LENGTH
+import io.element.android.libraries.preferences.api.store.codePointLength
+import io.element.android.libraries.preferences.api.store.takeCodePoints
 import io.element.android.libraries.testtags.TestTags
 import io.element.android.libraries.testtags.testTag
+import io.element.android.libraries.ui.strings.CommonPlurals
+import io.element.android.libraries.ui.strings.CommonStrings
 
 /**
  * Ref: https://www.figma.com/design/G1xy0HDZKJf5TCRFmKb5d5/Compound-Android-Components?node-id=2191-606
@@ -240,9 +248,13 @@ private fun SyncMeTagManager(
     var draft by rememberSaveable { mutableStateOf("") }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     val selected = tags.firstOrNull { it.id == selectedId }
-    val remaining = 3 - tags.size
+    val remaining = (MAX_CUSTOM_ROOM_TAGS - tags.size).coerceAtLeast(0)
     val trimmed = draft.trim()
-    val valid = trimmed.isNotBlank() && trimmed.length <= 20 &&
+    val trimmedCodePoints = trimmed.codePointLength()
+    val draftCodePoints = draft.codePointLength()
+    val maxLength = MAX_CUSTOM_ROOM_TAG_NAME_LENGTH
+    val maxTags = MAX_CUSTOM_ROOM_TAGS
+    val valid = trimmed.isNotBlank() && trimmedCodePoints <= maxLength &&
         tags.none { it.id != (if (page == "rename") selectedId else null) && it.name.equals(trimmed, ignoreCase = true) }
     Dialog(
         onDismissRequest = onDismiss,
@@ -258,58 +270,80 @@ private fun SyncMeTagManager(
                             confirmDelete = false
                         }
                     }) {
-                        Icon(imageVector = CompoundIcons.ArrowLeft(), contentDescription = "Back")
+                        Icon(
+                            imageVector = CompoundIcons.ArrowLeft(),
+                            contentDescription = stringResource(CommonStrings.action_back),
+                        )
                     }
-                    androidx.compose.material3.Text(
-                        text = when (page) {
-                            "create" -> "Create tag"
-                            "details" -> "Tag details"
-                            "rename" -> "Rename tag"
-                            else -> "Manage tags"
-                        },
+                    Text(
+                        text = stringResource(
+                            when (page) {
+                                "create" -> CommonStrings.syncme_tags_create_title
+                                "details" -> CommonStrings.syncme_tags_details_title
+                                "rename" -> CommonStrings.syncme_tags_rename_title
+                                else -> CommonStrings.syncme_tags_manage_title
+                            },
+                        ),
                         style = MaterialTheme.typography.titleLarge,
                     )
                 }
                 when (page) {
                     "manage" -> {
-                        androidx.compose.material3.Text("Organize your chats with up to 3 custom tags.",
-                            color = ElementTheme.colors.textSecondary)
-                        androidx.compose.material3.Text("Favorite", style = MaterialTheme.typography.titleMedium)
-                        TagManagerRow("★", "Favorite", "Built-in", { onDismiss() })
+                        Text(
+                            text = pluralStringResource(CommonPlurals.syncme_tags_subtitle, maxTags, maxTags),
+                            color = ElementTheme.colors.textSecondary,
+                        )
+                        Text(stringResource(CommonStrings.syncme_tags_favorite), style = MaterialTheme.typography.titleMedium)
+                        TagManagerRow(
+                            "★",
+                            stringResource(CommonStrings.syncme_tags_favorite),
+                            stringResource(CommonStrings.syncme_tags_built_in),
+                            { onDismiss() },
+                        )
                         HorizontalDivider()
-                        androidx.compose.material3.Text("Custom tags", style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(CommonStrings.syncme_tags_custom_heading), style = MaterialTheme.typography.titleMedium)
                         tags.forEach { tag ->
-                            TagManagerRow("TAG", tag.name, "", {
+                            TagManagerRow(tag.icon, tag.name, "", {
                                 selectedId = tag.id
                                 page = "details"
                             })
                         }
-                        if (tags.isEmpty()) androidx.compose.material3.Text("No custom tags yet.")
+                        if (tags.isEmpty()) Text(stringResource(CommonStrings.syncme_tags_empty))
                         Spacer(Modifier.weight(1f))
                         Button(
                             onClick = { draft = ""; page = "create" },
                             enabled = remaining > 0,
                             modifier = Modifier.fillMaxWidth(),
-                        ) { androidx.compose.material3.Text("+ Create new tag") }
-                        androidx.compose.material3.Text(
-                            if (remaining == 0) "You've reached the 3-tag limit. Delete a tag to create another."
-                            else "${tags.size} of 3 tags used",
+                        ) { Text(stringResource(CommonStrings.syncme_tags_create_new_button)) }
+                        Text(
+                            text = if (remaining == 0) {
+                                pluralStringResource(CommonPlurals.syncme_tags_limit_reached, maxTags, maxTags)
+                            } else {
+                                pluralStringResource(CommonPlurals.syncme_tags_used_count, maxTags, tags.size, maxTags)
+                            },
                             color = ElementTheme.colors.textSecondary,
                             modifier = Modifier.align(Alignment.CenterHorizontally),
                         )
                     }
                     "create", "rename" -> {
-                        androidx.compose.material3.Text("Tag name")
+                        Text(stringResource(CommonStrings.syncme_tags_name_label))
                         TextField(
                             value = draft,
-                            onValueChange = { draft = it.take(20) },
-                            label = "Add tag name",
+                            onValueChange = { next ->
+                                draft = next.takeCodePoints(maxLength)
+                            },
+                            label = stringResource(CommonStrings.syncme_tags_name_placeholder),
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                         )
-                        androidx.compose.material3.Text("${draft.length}/20", color = ElementTheme.colors.textSecondary)
-                        androidx.compose.material3.Text("Preview")
-                        TagManagerRow("TAG", draft.ifBlank { "Tag name" }, "", {})
+                        Text("$draftCodePoints/$maxLength", color = ElementTheme.colors.textSecondary)
+                        Text(stringResource(CommonStrings.syncme_tags_preview))
+                        TagManagerRow(
+                            DEFAULT_CUSTOM_ROOM_TAG_ICON,
+                            draft.ifBlank { stringResource(CommonStrings.syncme_tags_name_label) },
+                            "",
+                            {},
+                        )
                         Spacer(Modifier.weight(1f))
                         Button(
                             onClick = {
@@ -317,52 +351,69 @@ private fun SyncMeTagManager(
                                     selectedId?.let { onRename(it, trimmed) }
                                     page = "details"
                                 } else {
-                                    onCreate(trimmed, "TAG")
+                                    onCreate(trimmed, DEFAULT_CUSTOM_ROOM_TAG_ICON)
                                     page = "manage"
                                 }
                             },
                             enabled = valid && (page == "rename" || remaining > 0),
                             modifier = Modifier.fillMaxWidth(),
-                        ) { androidx.compose.material3.Text(if (page == "rename") "Save" else "Create tag") }
-                        androidx.compose.material3.Text("You can create up to 3 custom tags. New tags are not selected automatically.",
-                            color = ElementTheme.colors.textSecondary)
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (page == "rename") CommonStrings.syncme_tags_save else CommonStrings.syncme_tags_create_title,
+                                ),
+                            )
+                        }
+                        Text(
+                            text = pluralStringResource(CommonPlurals.syncme_tags_create_hint, maxTags, maxTags),
+                            color = ElementTheme.colors.textSecondary,
+                        )
                     }
                     "details" -> {
                         if (selected == null) {
-                            androidx.compose.material3.Text("Tag no longer exists.")
-                            TextButton(onClick = { page = "manage" }) { androidx.compose.material3.Text("Back") }
+                            Text(stringResource(CommonStrings.syncme_tags_deleted_notice))
+                            TextButton(onClick = { page = "manage" }) { Text(stringResource(CommonStrings.action_back)) }
                         } else {
                             Spacer(Modifier.height(10.dp))
                             Image(painter = painterResource(id = R.drawable.syncme_tag_outline), contentDescription = null,
                                 modifier = Modifier.align(Alignment.CenterHorizontally).size(40.dp))
-                            androidx.compose.material3.Text(selected.name, modifier = Modifier.align(Alignment.CenterHorizontally),
+                            Text(selected.name, modifier = Modifier.align(Alignment.CenterHorizontally),
                                 style = MaterialTheme.typography.titleLarge)
-                            androidx.compose.material3.Text("${selected.roomIds.size} chats",
+                            Text(
+                                text = pluralStringResource(
+                                    CommonPlurals.syncme_tags_chats_count,
+                                    selected.roomIds.size,
+                                    selected.roomIds.size,
+                                ),
                                 modifier = Modifier.align(Alignment.CenterHorizontally),
-                                color = ElementTheme.colors.textSecondary)
-                            TagManagerRow("✎", "Rename", "", {
+                                color = ElementTheme.colors.textSecondary,
+                            )
+                            TagManagerRow("✎", stringResource(CommonStrings.syncme_tags_rename_action), "", {
                                 draft = selected.name
                                 page = "rename"
                             })
-                            TagManagerRow("✓", "View tagged chats", "", { onOpen(selected.id) })
-                            TagManagerRow("−", "Remove from chats", "Keep all conversations", {
-                                onClearChats(selected.id)
-                            })
-                            TagManagerRow("✕", "Delete tag", "", { confirmDelete = true })
+                            TagManagerRow("✓", stringResource(CommonStrings.syncme_tags_view_chats_action), "", { onOpen(selected.id) })
+                            TagManagerRow(
+                                "−",
+                                stringResource(CommonStrings.syncme_tags_remove_from_chats_action),
+                                stringResource(CommonStrings.syncme_tags_remove_from_chats_subtitle),
+                                { onClearChats(selected.id) },
+                            )
+                            TagManagerRow("✕", stringResource(CommonStrings.syncme_tags_delete_action), "", { confirmDelete = true })
                             if (confirmDelete) {
                                 Spacer(Modifier.weight(1f))
-                                androidx.compose.material3.Text("Delete this tag?", style = MaterialTheme.typography.titleLarge)
-                                androidx.compose.material3.Text("Chats will remain, only the tag will be removed.")
+                                Text(stringResource(CommonStrings.syncme_tags_delete_confirm_title), style = MaterialTheme.typography.titleLarge)
+                                Text(stringResource(CommonStrings.syncme_tags_delete_confirm_body))
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     OutlinedButton(onClick = { confirmDelete = false }, modifier = Modifier.weight(1f)) {
-                                        androidx.compose.material3.Text("Cancel")
+                                        Text(stringResource(CommonStrings.action_cancel))
                                     }
                                     Button(onClick = {
                                         onDelete(selected.id)
                                         selectedId = null
                                         confirmDelete = false
                                         page = "manage"
-                                    }, modifier = Modifier.weight(1f)) { androidx.compose.material3.Text("Delete tag") }
+                                    }, modifier = Modifier.weight(1f)) { Text(stringResource(CommonStrings.syncme_tags_delete_action)) }
                                 }
                             }
                         }
@@ -382,15 +433,15 @@ private fun TagManagerRow(symbol: String, title: String, subtitle: String, onCli
     ) {
         Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (symbol == "TAG") {
+            if (symbol == "TAG" || symbol == DEFAULT_CUSTOM_ROOM_TAG_ICON) {
                 Image(painter = painterResource(id = R.drawable.syncme_tag_outline),
                     contentDescription = null, modifier = Modifier.size(24.dp))
             } else {
-                androidx.compose.material3.Text(symbol, style = MaterialTheme.typography.titleLarge)
+                Text(symbol, style = MaterialTheme.typography.titleLarge)
             }
             Column(modifier = Modifier.weight(1f)) {
-                androidx.compose.material3.Text(title)
-                if (subtitle.isNotEmpty()) androidx.compose.material3.Text(subtitle, color = ElementTheme.colors.textSecondary)
+                Text(title)
+                if (subtitle.isNotEmpty()) Text(subtitle, color = ElementTheme.colors.textSecondary)
             }
             // SyncMe 236: no trailing chevron in tag manager rows or previews.
         }

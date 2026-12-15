@@ -52,6 +52,20 @@ patterns = {"version": r"\d+\.\d+\.\d+", "build": r"[1-9]\d*", "versionCodeBase"
 for field, pattern in patterns.items():
     if not re.fullmatch(pattern, version.get(field, "")):
         errors.append(f"Invalid release field: {field}")
+else:
+    apk_version_code = int(version["versionCodeBase"]) * 10 + 2
+    changelogs_dir = ROOT / "fastlane" / "metadata" / "android" / "en-US" / "changelogs"
+    changelog_codes = [
+        int(entry.stem)
+        for entry in changelogs_dir.glob("*.txt")
+        if entry.stem.isdigit()
+    ]
+    if apk_version_code not in changelog_codes:
+        errors.append(f"Missing fastlane changelog for current ARM64 versionCode {apk_version_code}")
+    if changelog_codes and apk_version_code < max(changelog_codes):
+        errors.append(
+            f"Non-monotonic versionCodeBase: {apk_version_code} is older than existing changelog {max(changelog_codes)}"
+        )
 
 docs = [ROOT / name for name in sorted(tracked) if name.lower().endswith(".md")]
 local_link = re.compile(r'\]\(([^ )]+)\)|src="([^"]+)"')

@@ -59,9 +59,8 @@ object TlsAudit {
         val folder = File(context.filesDir, "syncme-tls-audit")
         folder.mkdirs()
         reportDir = folder
-        // Matrix SDK's own native tracing writer (set up in PlatformInitializer).
-        // It is separate from this audit and may be rotated by the SDK.
-        rustLogRoot = File(context.cacheDir, "logs")
+        // Isolated native audit directory (never bundled with Rageshake cache/logs uploads).
+        rustLogRoot = File(context.filesDir, "syncme-native-audit-logs")
         // Persist a cutoff rather than deleting files belonging to the active Rust writer.
         nativeClearMarker = File(folder, "native-clear-cutoff.txt")
         activeFile = File(folder, "tls-" + System.currentTimeMillis() + "-" + Process.myPid() + ".txt")
@@ -71,7 +70,11 @@ object TlsAudit {
                 ?.drop(MAX_FILES)
                 ?.forEach { runCatching { it.delete() } }
         }
-        record("AUDIT_STARTED", "build=SyncMe236_OPT_IN_TLS_AUDIT scope=Matrix_Rust_builder+Kotlin_OkHttp+Android_cleartext_hints")
+        val appVersion = runCatching {
+            val info = context.packageManager.getPackageInfo(context.packageName, 0)
+            "${info.versionName.orEmpty()}_vc${androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(info)}"
+        }.getOrDefault("unknown")
+        record("AUDIT_STARTED", "build=SyncMe_${safe(appVersion, 48)}_OPT_IN_TLS_AUDIT scope=Matrix_Rust_builder+Kotlin_OkHttp+Android_cleartext_hints")
         record("AUDIT_LIMITATION", "Rust_tracing_logs_are_scanned_but_not_packet_capture; unlogged_native_WebView_connections_can_remain_invisible")
         record("AUDIT_PRIVACY", "host_ip_port_only; no_URL_path_query_headers_cookies_tokens_or_body")
         startUidTrafficSampler()
@@ -122,7 +125,7 @@ object TlsAudit {
     fun record(kind: String, details: String = "", caller: Boolean = false) {
         if (!enabled) return
         val file = activeFile ?: return
-        val safeDetails = safe(details, 400)
+        val safeDetails = safeDetails(details, 400)
         val origin = if (caller) " origin=" + callerFrames() else ""
         val row = Instant.now().toString() + " ms=" + (SystemClock.elapsedRealtime() - started) +
             " pid=" + Process.myPid() + " thread=" + safe(Thread.currentThread().name, 40) +
@@ -159,10 +162,11 @@ object TlsAudit {
             h.contains("cdp.") || h.contains("geotrust") || h.contains("trust-provider")
     }
 
+    @androidx.annotation.WorkerThread
     fun readReports(): String {
         val folder = reportDir ?: return "TLS audit not initialized."
-        // Drain pending writes before taking the snapshot.
-        writer.submit {}.get()
+        // Drain pending writes with a bounded wait before taking the snapshot.
+        runCatching { writer.submit {}.get(5, java.util.concurrent.TimeUnit.SECONDS) }
         val files = folder.listFiles { f -> f.isFile && f.name.startsWith("tls-") && f.name.endsWith(".txt") }
             ?.sortedBy { it.name }
             ?.takeLast(MAX_FILES)
@@ -183,7 +187,7 @@ object TlsAudit {
     private fun scanNativeRustNetworkLogs(): String {
         val folder = rustLogRoot ?: return "RUST_NATIVE_TRACE_NOT_INITIALIZED"
         if (!folder.isDirectory) {
-            return "RUST_NATIVE_TRACE_UNAVAILABLE directory_not_found=cache/logs"
+            return "RUST_NATIVE_TRACE_UNAVAILABLE directory_not_found=files/syncme-native-audit-logs"
         }
         val cutoffMs = nativeClearMarker?.let { marker ->
             runCatching { marker.takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull() }.getOrNull()
@@ -361,4 +365,7 @@ object TlsAudit {
 
     private fun safe(s: String, length: Int): String =
         s.replace(Regex("[^A-Za-z0-9_.,:/=+@|\\-]"), "_").take(length)
+
+    private fun safeDetails(s: String, length: Int): String =
+        s.trim().replace(Regex("\\s+"), " ").replace(Regex("[^A-Za-z0-9_.,:/=+@|;\\- ]"), "_").take(length)
 }

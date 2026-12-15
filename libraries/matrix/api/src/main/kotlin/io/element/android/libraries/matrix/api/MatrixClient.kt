@@ -94,7 +94,13 @@ interface MatrixClient : ClientUrlContentFetcher {
     /** Register visible users; matching registrations must be released when the view is disposed. */
     fun trackPresence(userIds: Set<UserId>) = Unit
 
+    fun trackPresence(userIds: Set<UserId>, priority: io.element.android.libraries.matrix.api.user.PresencePriority) =
+        trackPresence(userIds)
+
     fun releasePresence(userIds: Set<UserId>) = Unit
+
+    fun releasePresence(userIds: Set<UserId>, priority: io.element.android.libraries.matrix.api.user.PresencePriority) =
+        releasePresence(userIds)
 
     /** Handles verifying this session against the user's other devices or their recovery key. */
     val sessionVerificationService: SessionVerificationService

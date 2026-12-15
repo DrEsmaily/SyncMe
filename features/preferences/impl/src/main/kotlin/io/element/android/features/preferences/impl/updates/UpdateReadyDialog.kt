@@ -37,7 +37,6 @@ fun UpdateReadyDialog() {
         acknowledgedHash = acknowledged,
         onLater = { state.release?.let(updater::acknowledgePrompt) },
         onInstall = {
-            state.release?.let(updater::acknowledgePrompt)
             if (Build.VERSION.SDK_INT >= 26 && !context.packageManager.canRequestPackageInstalls()) {
                 runCatching { permission.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri())) }
                     .onFailure { updater.permissionUnavailable() }

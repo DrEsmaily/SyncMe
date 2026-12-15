@@ -19,39 +19,74 @@ import kotlinx.datetime.toLocalDateTime
 class PersianDateFormatter(private val timezoneProvider: TimezoneProvider, private val clock: Clock) {
     internal data class Date(val year: Int, val month: Int, val day: Int, val weekday: Int, val hour: Int, val minute: Int)
 
+    private data class TodaySnapshot(val epochMinute: Long, val zoneId: String, val date: Date)
+
+    @Volatile
+    private var cachedToday: TodaySnapshot? = null
+
     internal fun date(timestamp: Long): Date {
-        // A calendar per conversion avoids shared mutable ICU state between UI, history and background formatters.
         val local = Instant.fromEpochMilliseconds(timestamp).toLocalDateTime(timezoneProvider.provide())
-        val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC"), ULocale("en_US@calendar=persian"))
-        check(calendar.type == "persian")
+        val calendar = requireNotNull(persianCalendarThreadLocal.get())
         // Convert the already-local civil date at UTC noon, avoiding a second timezone/DST interpretation by ICU.
         calendar.timeInMillis = local.date.toEpochDays() * 86400000L + 43200000L
-        return Date(calendar.get(Calendar.YEAR), calendar.get(Calendar.MONTH), calendar.get(Calendar.DAY_OF_MONTH),
-            calendar.get(Calendar.DAY_OF_WEEK), local.hour, local.minute)
+        return Date(
+            calendar.get(Calendar.YEAR),
+            calendar.get(Calendar.MONTH),
+            calendar.get(Calendar.DAY_OF_MONTH),
+            calendar.get(Calendar.DAY_OF_WEEK),
+            local.hour,
+            local.minute,
+        )
+    }
+
+    private fun today(): Date {
+        val nowMillis = clock.now().toEpochMilliseconds()
+        val epochMinute = nowMillis / 60_000L
+        val zoneId = timezoneProvider.provide().id
+        val snapshot = cachedToday
+        if (snapshot != null && snapshot.epochMinute == epochMinute && snapshot.zoneId == zoneId) {
+            return snapshot.date
+        }
+        val computed = date(nowMillis)
+        cachedToday = TodaySnapshot(epochMinute, zoneId, computed)
+        return computed
     }
 
     internal val cacheKey: String get() {
-        val today = date(clock.now().toEpochMilliseconds())
+        val today = today()
         return "${timezoneProvider.provide().id}:${today.year}-${today.month}-${today.day}"
     }
 
     fun format(timestamp: Long, mode: DateFormatterMode): String {
         val value = date(timestamp)
-        val today = date(clock.now().toEpochMilliseconds())
+        val time = String.format(Locale.ROOT, "%02d:%02d", value.hour, value.minute)
+        if (mode == DateFormatterMode.TimeOnly) return time
         val short = "${value.day} ${months[value.month]}"
         val full = "$short ${value.year}"
-        val time = String.format(Locale.ROOT, "%02d:%02d", value.hour, value.minute)
         return when (mode) {
             DateFormatterMode.Full -> "$full · $time"
             DateFormatterMode.Month -> "${months[value.month]} ${value.year}"
-            DateFormatterMode.Day -> "${weekdays[value.weekday - 1]}, " + if (today.year == value.year) short else full
-            DateFormatterMode.TimeOrDate -> if (value.year == today.year && value.month == today.month && value.day == today.day) time
+            DateFormatterMode.Day -> {
+                val today = today()
+                "${weekdays[value.weekday - 1]}, " + if (today.year == value.year) short else full
+            }
+            DateFormatterMode.TimeOrDate -> {
+                val today = today()
+                if (value.year == today.year && value.month == today.month && value.day == today.day) time
                 else if (value.year == today.year) short else full
+            }
             DateFormatterMode.TimeOnly -> time
         }
     }
 
     private companion object {
+        val utcTimeZone: TimeZone = TimeZone.getTimeZone("UTC")
+        val persianLocale = ULocale("en_US@calendar=persian")
+        val persianCalendarThreadLocal = object : ThreadLocal<Calendar>() {
+            override fun initialValue(): Calendar = Calendar.getInstance(utcTimeZone, persianLocale).also {
+                check(it.type == "persian")
+            }
+        }
         val months = listOf("Farvardin", "Ordibehesht", "Khordad", "Tir", "Mordad", "Shahrivar", "Mehr", "Aban", "Azar", "Dey", "Bahman", "Esfand")
         val weekdays = listOf("Yekshanbe", "Doshanbe", "Seshanbe", "Chaharshanbe", "Panjshanbe", "Jome", "Shanbe")
     }

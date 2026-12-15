@@ -74,6 +74,42 @@ class DefaultAppPreferencesStoreTest {
     }
 
     @Test
+    fun `legacy unscoped tags migrate to first active account without leaking to second account`() = runTest {
+        val store = createStore()
+        val legacyTag = requireNotNull(store.createCustomRoomTag("Family", "TAG"))
+        store.toggleRoomInCustomTag(legacyTag, "!room1:example.org")
+        store.toggleActiveCustomRoomTag(legacyTag)
+
+        val alice = "@alice:example.org"
+        val bob = "@bob:example.org"
+        assertThat(store.getCustomRoomTagsFlow(alice).first().map { it.name }).containsExactly("Family")
+        val workTag = requireNotNull(store.createCustomRoomTag("Work", "TAG", accountId = alice))
+        assertThat(store.getCustomRoomTagsFlow(alice).first().map { it.id }).containsExactly(legacyTag, workTag)
+        assertThat(store.getActiveCustomRoomTagIdsFlow(alice).first()).containsExactly(legacyTag)
+
+        // Second account gets an isolated empty tag store with zero room leakage.
+        assertThat(store.getCustomRoomTagsFlow(bob).first()).isEmpty()
+        assertThat(store.getActiveCustomRoomTagIdsFlow(bob).first()).isEmpty()
+    }
+
+    @Test
+    fun `custom tag creation enforces 3-tag limit atomically and preserves emoji surrogate pairs`() = runTest {
+        val store = createStore()
+        val emojiName = "\uD83D\uDE80".repeat(25) // 25 rocket emojis (50 UTF-16 chars, 25 code points)
+        val first = requireNotNull(store.createCustomRoomTag(emojiName, "TAG", accountId = "@alice:example.org"))
+        requireNotNull(store.createCustomRoomTag("Second", "\uD83C\uDFE0", accountId = "@alice:example.org"))
+        requireNotNull(store.createCustomRoomTag("Third", "TAG", accountId = "@alice:example.org"))
+        assertThat(store.createCustomRoomTag("Fourth", "TAG", accountId = "@alice:example.org")).isNull()
+
+        val saved = store.getCustomRoomTagsFlow("@alice:example.org").first()
+        assertThat(saved).hasSize(3)
+        val firstTag = saved.first { it.id == first }
+        assertThat(firstTag.name).isEqualTo("\uD83D\uDE80".repeat(20))
+        assertThat(firstTag.icon).isEqualTo("◈")
+        assertThat(saved[1].icon).isEqualTo("\uD83C\uDFE0")
+    }
+
+    @Test
     fun `live location minimum distance defaults to 10`() = runTest {
         val store = DefaultAppPreferencesStore(
             buildMeta = buildMeta,

@@ -127,6 +127,27 @@ class ResumableUpdateDownloadTest {
         assertThat(downloader.file(release.copy(sha256 = "b".repeat(64))).exists()).isFalse()
     }
 
+    @Test
+    fun `custom HTTPS APK prefix host is permitted for redirects and cleanupExcept removes obsolete APKs`() = runTest {
+        val folder = temporary.newFolder()
+        val mirrorPrefix = "https://updates.syncme.example/releases/"
+        val redirectedUrl = "https://updates.syncme.example/cdn/SyncMe-1.3.4-ARM64.apk"
+        val mirrorRelease = release.copy(downloadUrl = "${mirrorPrefix}SyncMe-1.3.4-ARM64.apk")
+        val redirect = FakeHttpsURLConnection(302, ByteArrayInputStream(byteArrayOf()), mapOf("Location" to redirectedUrl))
+        val target = FakeHttpsURLConnection(200, ByteArrayInputStream(bytes), mapOf("Content-Length" to "10"))
+        val downloader = ResumableUpdateDownload(folder, allowedApkPrefix = mirrorPrefix) { url ->
+            if (url == redirectedUrl) target else redirect
+        }
+        val staleFile = java.io.File(folder, "${"f".repeat(64)}.apk").apply { writeBytes(bytes) }
+        downloader.transfer(mirrorRelease) {}
+        assertThat(downloader.file(mirrorRelease).readBytes()).isEqualTo(bytes)
+        downloader.cleanupExcept(keepSha256 = mirrorRelease.sha256)
+        assertThat(staleFile.exists()).isFalse()
+        assertThat(downloader.file(mirrorRelease).exists()).isTrue()
+        downloader.cleanupExcept(keepSha256 = null)
+        assertThat(downloader.file(mirrorRelease).exists()).isFalse()
+    }
+
     private suspend fun expectFailure(block: suspend () -> Unit) {
         var failed = false
         try { block() } catch (_: IOException) { failed = true }

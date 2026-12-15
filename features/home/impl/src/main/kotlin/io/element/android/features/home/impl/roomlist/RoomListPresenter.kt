@@ -162,7 +162,7 @@ class RoomListPresenter(
                 }
                 is RoomListEvent.SetRoomIsFavorite -> coroutineScope.setRoomIsFavorite(event.roomId, event.isFavorite)
                 is RoomListEvent.ToggleRoomCustomTag -> coroutineScope.launch {
-                    appPreferencesStore.toggleRoomInCustomTag(event.tagId, event.roomId.value)
+                    appPreferencesStore.toggleRoomInCustomTag(event.tagId, event.roomId.value, client.sessionId.value)
                 }
                 is RoomListEvent.MarkAsRead -> coroutineScope.markAsRead(event.roomId)
                 is RoomListEvent.MarkAsUnread -> coroutineScope.markAsUnread(event.roomId)
@@ -268,11 +268,16 @@ class RoomListPresenter(
             roomListDataSource.roomSummariesFlow.collect { value = AsyncData.Success(it) }
         }
         val loadingState by roomListDataSource.loadingState.collectAsState()
-        // A single session-scoped event stream supplies all DM presence states.
         val visibleRange by roomListDataSource.visibleRange.collectAsState()
-        val presenceIds = roomSummaries.dataOrNull().orEmpty().filterIndexed { index, summary -> index in visibleRange && summary.isDm }
-            .mapNotNull { it.dmUserId }.map(::UserId).toSet()
-        val presenceStates = client.observePresence(presenceIds)
+        val presenceIds = roomSummaries.dataOrNull().orEmpty()
+            .filterIndexed { index, summary -> index in visibleRange && summary.isDm }
+            .mapNotNull { it.dmUserId?.let(::UserId) }
+            .toSet()
+        val presenceStates = client.observePresence(
+            users = presenceIds,
+            priority = io.element.android.libraries.matrix.api.user.PresencePriority.MEDIUM,
+            maxTracked = 48,
+        )
 
         val showEmpty by remember {
             derivedStateOf {

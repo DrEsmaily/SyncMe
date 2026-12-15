@@ -14,9 +14,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -30,23 +31,50 @@ import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.user.LastSeenAge
 import io.element.android.libraries.matrix.api.user.OnlineMemberCount
+import io.element.android.libraries.matrix.api.user.PresencePriority
 import io.element.android.libraries.matrix.api.user.UserPresence
-import io.element.android.libraries.matrix.api.user.presenceLabel
+import io.element.android.libraries.matrix.api.user.lastSeenAge
 import io.element.android.libraries.ui.strings.CommonPlurals
 import io.element.android.libraries.ui.strings.CommonStrings
+import kotlinx.coroutines.delay
 
-/** Bounded snapshots for visible users, released on navigation; one shared session stream. */
+/**
+ * Bounded snapshots for visible users in caller order (without alphabetical truncation bias),
+ * released on navigation; one shared session stream.
+ */
 @Composable
-fun MatrixClient.observePresence(users: Set<UserId>): Map<UserId, UserPresence> {
-    val visibleUsers = users.sortedBy { it.value }.take(128).toSet()
-    val subscription = remember(this) { PresenceSubscription(::trackPresence, ::releasePresence) }
+fun MatrixClient.observePresence(
+    users: Set<UserId>,
+    priority: PresencePriority = PresencePriority.MEDIUM,
+    maxTracked: Int = 128,
+): Map<UserId, UserPresence> {
+    val cap = maxTracked.coerceIn(0, 128)
+    val visibleUsers = users.asSequence().take(cap).toSet()
+    val subscription = remember(this) {
+        PresenceSubscription(
+            track = { tracked, tier -> trackPresence(tracked, tier) },
+            release = { released, tier -> releasePresence(released, tier) },
+        )
+    }
     DisposableEffect(subscription) {
         onDispose { subscription.dispose() }
     }
-    SideEffect { subscription.update(visibleUsers) }
+    SideEffect { subscription.update(visibleUsers, priority) }
     val states by presenceStates.collectAsState()
     return states
+}
+
+@Composable
+private fun rememberMinuteTickerMillis(): Long {
+    val nowMillis by produceState(initialValue = System.currentTimeMillis()) {
+        while (true) {
+            delay(60_000L)
+            value = System.currentTimeMillis()
+        }
+    }
+    return nowMillis
 }
 
 @Composable
@@ -54,7 +82,19 @@ fun UserPresence.toPresenceText(): String? = when (this) {
     UserPresence.Unknown -> null
     UserPresence.Online -> stringResource(CommonStrings.syncme_presence_online)
     UserPresence.Away -> stringResource(CommonStrings.syncme_presence_away)
-    is UserPresence.Offline -> presenceLabel(System.currentTimeMillis())
+    is UserPresence.Offline -> {
+        val nowMillis = rememberMinuteTickerMillis()
+        when (val age = lastSeenAge(nowMillis)) {
+            null -> null
+            LastSeenAge.JustNow -> stringResource(CommonStrings.syncme_presence_last_seen_just_now)
+            is LastSeenAge.Minutes -> pluralStringResource(CommonPlurals.syncme_presence_last_seen_minutes, age.count, age.count)
+            is LastSeenAge.Hours -> pluralStringResource(CommonPlurals.syncme_presence_last_seen_hours, age.count, age.count)
+            is LastSeenAge.Days -> pluralStringResource(CommonPlurals.syncme_presence_last_seen_days, age.count, age.count)
+            is LastSeenAge.Weeks -> pluralStringResource(CommonPlurals.syncme_presence_last_seen_weeks, age.count, age.count)
+            is LastSeenAge.Months -> pluralStringResource(CommonPlurals.syncme_presence_last_seen_months, age.count, age.count)
+            LastSeenAge.LongTimeAgo -> stringResource(CommonStrings.syncme_presence_last_seen_long_ago)
+        }
+    }
 }
 
 @Composable

@@ -33,9 +33,13 @@ python3 tools/release/check-repository.py
   :libraries:dateformatter:impl:testDebugUnitTest \
   :libraries:mediaupload:impl:testDebugUnitTest \
   :libraries:matrix:api:testDebugUnitTest \
-  :libraries:matrix:impl:testDebugUnitTest --tests "io.element.android.libraries.matrix.impl.user.*" --tests "io.element.android.libraries.matrix.impl.diagnostics.*" \
+  :libraries:matrix:impl:testDebugUnitTest --tests "io.element.android.libraries.matrix.impl.user.*" --tests "io.element.android.libraries.matrix.impl.diagnostics.*" --tests "io.element.android.libraries.matrix.impl.RustMatrixClient*" \
+  :libraries:matrixui:testDebugUnitTest --tests "io.element.android.libraries.matrix.ui.presence.*" --tests "io.element.android.libraries.matrix.ui.messages.reply.*" \
+  :libraries:preferences:impl:testDebugUnitTest --tests "io.element.android.libraries.preferences.impl.store.DefaultAppPreferencesStoreTest" \
   :features:home:impl:testDebugUnitTest --tests "io.element.android.features.home.impl.filters.*" --tests "io.element.android.features.home.impl.components.*" \
-  :features:preferences:impl:testDebugUnitTest --tests "io.element.android.features.preferences.impl.updates.*"
+  :features:preferences:impl:testDebugUnitTest --tests "io.element.android.features.preferences.impl.updates.*" \
+  :features:roomdetails:impl:testDebugUnitTest --tests "io.element.android.features.roomdetails.impl.RoomDetailsPresenterTest" \
+  :features:messages:impl:testDebugUnitTest --tests "io.element.android.features.messages.impl.timeline.components.*"
 ```
 
 Successful checks should be linked from the PR; do not treat automated checks alone as a substitute for physical-device verification of UI, network, or upgrade flows.

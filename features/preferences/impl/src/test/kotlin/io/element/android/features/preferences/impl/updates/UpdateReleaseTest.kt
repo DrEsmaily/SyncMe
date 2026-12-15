@@ -56,6 +56,21 @@ class UpdateReleaseTest : RobolectricTest() {
         assertThat(release.downloadUrl).isEqualTo(sampleUrl)
         assertThat(release.isNewerThan(202611222L, installedBuildNumber = 286, installedVersionName = "1.5.4")).isTrue()
         assertThat(release.isNewerThan(202611222L, installedBuildNumber = 287, installedVersionName = "1.5.5")).isFalse()
+
+        val withBodyCode = UpdateRelease.parse(
+            githubReleaseJson().put("body", "Official release\nAPK versionCode: 202612082\n").toString(),
+        )
+        assertThat(withBodyCode.versionCode).isEqualTo(202612082L)
+        // Even if buildNumber is higher, a non-increasing versionCode is rejected before downloading.
+        assertThat(withBodyCode.isNewerThan(202612082L, installedBuildNumber = 286, installedVersionName = "1.5.4")).isFalse()
+
+        val withMarkdownCode = UpdateRelease.parse(
+            githubReleaseJson().put(
+                "body",
+                "- **Package identifier:** `io.syncme.app.syncmerelease` (`versionCode` `202612152`, `arm64-v8a`).",
+            ).toString(),
+        )
+        assertThat(withMarkdownCode.versionCode).isEqualTo(202612152L)
     }
 
     @Test
