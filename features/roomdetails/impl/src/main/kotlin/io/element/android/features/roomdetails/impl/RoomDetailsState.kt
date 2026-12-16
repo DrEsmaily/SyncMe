@@ -58,7 +58,7 @@ data class RoomDetailsState(
     val eventSink: (RoomDetailsEvent) -> Unit,
     val canCloseGroup: Boolean = false,
     val closingGroup: Boolean = false,
-    val closeGroupError: String? = null,
+    val closeGroupError: CloseGroupError? = null,
 ) {
     val roomBadges = buildList {
         if (isEncrypted) {
@@ -78,6 +78,14 @@ data class RoomDetailsState(
             }
         }
     }.toImmutableList()
+}
+
+@Immutable
+sealed interface CloseGroupError {
+    data object MembersUnavailable : CloseGroupError
+    data object NoModeratableMembers : CloseGroupError
+    data object HigherOrEqualRole : CloseGroupError
+    data class PartialFailure(val banned: Int, val total: Int, val failed: Int) : CloseGroupError
 }
 
 @Immutable

@@ -110,6 +110,7 @@ jobs:
             ~/.gradle/caches/modules-2/files-2.1
           key: syncme-arm64-v1-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-compile
           fail-on-cache-miss: false
+      # Full Android Lint runs in android-pr.yml; keep the 5 GiB R8 heap budget isolated on 7 GiB runners.
       - name: Optimize and package the release
         run: >-
           ./gradlew :app:assembleGplayRelease -x :app:lintVitalGplayRelease -PuseLegacyPackaging=true -PsyncmeArm64Only=true

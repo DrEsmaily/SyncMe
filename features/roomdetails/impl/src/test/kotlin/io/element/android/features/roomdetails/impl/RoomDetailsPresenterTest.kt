@@ -94,7 +94,10 @@ class RoomDetailsPresenterTest {
         notificationCleaner: NotificationCleaner = FakeNotificationCleaner(),
         sessionPreferencesStore: SessionPreferencesStore = InMemorySessionPreferencesStore(),
     ): RoomDetailsPresenter {
-        val matrixClient = FakeMatrixClient(notificationSettingsService = notificationSettingsService)
+        val matrixClient = FakeMatrixClient(
+            notificationSettingsService = notificationSettingsService,
+            sessionCoroutineScope = this,
+        )
         val roomMemberDetailsPresenterFactory = object : RoomMemberDetailsPresenter.Factory {
             override fun create(roomMemberId: UserId): RoomMemberDetailsPresenter {
                 return RoomMemberDetailsPresenter(
@@ -733,6 +736,92 @@ class RoomDetailsPresenterTest {
             }
             onDoneResult.assertions().isCalledOnce()
             assertThat(room.baseRoom.setUnreadFlagCalls).containsExactly(true)
+        }
+    }
+
+    @Test
+    fun `present - close group disabled when members are unloaded or missing and never leaves room`() = runTest {
+        val leaveRecorder = EventsRecorder<LeaveRoomEvent>(expectEvents = false)
+        val room = aJoinedRoom(
+            joinedMemberCount = 150,
+            roomPermissions = roomPermissions(canChangePowerLevels = true),
+        )
+        val presenter = createRoomDetailsPresenter(
+            room = room,
+            leaveRoomState = aLeaveRoomState(eventSink = leaveRecorder),
+        )
+        presenter.testWithLifecycleOwner(lifecycleOwner = fakeLifecycleOwner) {
+            val state = consumeItemsUntilPredicate { it.displayRolesAndPermissionsSettings }.last()
+            assertThat(state.canCloseGroup).isFalse()
+            state.eventSink(RoomDetailsEvent.CloseGroupForEveryone)
+            val failed = consumeItemsUntilPredicate { !it.closingGroup && it.closeGroupError != null }.last()
+            assertThat(failed.closeGroupError).isEqualTo(CloseGroupError.MembersUnavailable)
+            leaveRecorder.assertEmpty()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `present - close group bans all moderatable members and leaves only when all succeed`() = runTest {
+        val banned = mutableListOf<UserId>()
+        val leaveRecorder = EventsRecorder<LeaveRoomEvent>()
+        val owner = aRoomMember(userId = A_SESSION_ID, powerLevel = 100)
+        val memberA = aRoomMember(userId = A_USER_ID_2, powerLevel = 0)
+        val memberB = aRoomMember(userId = UserId("@carol:domain"), powerLevel = 50)
+        val room = aJoinedRoom(
+            joinedMemberCount = 3,
+            roomPermissions = roomPermissions(canChangePowerLevels = true),
+            banUserResult = { userId, _ ->
+                banned.add(userId)
+                Result.success(Unit)
+            },
+        ).apply {
+            baseRoom.givenRoomMembersState(
+                RoomMembersState.Ready(persistentListOf(owner, memberA, memberB)),
+            )
+        }
+        val presenter = createRoomDetailsPresenter(
+            room = room,
+            leaveRoomState = aLeaveRoomState(eventSink = leaveRecorder),
+        )
+        presenter.testWithLifecycleOwner(lifecycleOwner = fakeLifecycleOwner) {
+            val ready = consumeItemsUntilPredicate { it.canCloseGroup }.last()
+            ready.eventSink(RoomDetailsEvent.CloseGroupForEveryone)
+            testScheduler.advanceUntilIdle()
+            assertThat(banned).containsExactly(A_USER_ID_2, UserId("@carol:domain"))
+            leaveRecorder.assertSingle(LeaveRoomEvent.LeaveRoom(room.roomId, needsConfirmation = false))
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `present - close group reports structured partial failure without leaving or leaking exception message`() = runTest {
+        val leaveRecorder = EventsRecorder<LeaveRoomEvent>(expectEvents = false)
+        val owner = aRoomMember(userId = A_SESSION_ID, powerLevel = 100)
+        val memberA = aRoomMember(userId = A_USER_ID_2, powerLevel = 0)
+        val memberB = aRoomMember(userId = UserId("@carol:domain"), powerLevel = 0)
+        val room = aJoinedRoom(
+            joinedMemberCount = 3,
+            roomPermissions = roomPermissions(canChangePowerLevels = true),
+            banUserResult = { userId, _ ->
+                if (userId == A_USER_ID_2) Result.success(Unit) else Result.failure(IllegalStateException("internal secret trace"))
+            },
+        ).apply {
+            baseRoom.givenRoomMembersState(
+                RoomMembersState.Ready(persistentListOf(owner, memberA, memberB)),
+            )
+        }
+        val presenter = createRoomDetailsPresenter(
+            room = room,
+            leaveRoomState = aLeaveRoomState(eventSink = leaveRecorder),
+        )
+        presenter.testWithLifecycleOwner(lifecycleOwner = fakeLifecycleOwner) {
+            val ready = consumeItemsUntilPredicate { it.canCloseGroup }.last()
+            ready.eventSink(RoomDetailsEvent.CloseGroupForEveryone)
+            val failed = consumeItemsUntilPredicate { !it.closingGroup && it.closeGroupError != null }.last()
+            assertThat(failed.closeGroupError).isEqualTo(CloseGroupError.PartialFailure(banned = 1, total = 2, failed = 1))
+            leaveRecorder.assertEmpty()
+            cancelAndIgnoreRemainingEvents()
         }
     }
 

@@ -181,6 +181,8 @@ class RustMatrixClient(
     private val analyticsService: AnalyticsService,
     private val workManagerScheduler: WorkManagerScheduler,
     private val searchBackfillServiceFactory: RustSearchBackfillService.Factory,
+    private val okHttpClient: okhttp3.OkHttpClient,
+    private val sessionPreferencesStoreFactory: io.element.android.libraries.preferences.api.store.SessionPreferencesStoreFactory,
 ) : MatrixClient {
     @AssistedFactory
     interface Factory {
@@ -214,27 +216,38 @@ class RustMatrixClient(
 
     private val presenceService by lazy {
         io.element.android.libraries.matrix.impl.user.RustPresenceService(
-            homeserverUrl,
-            sessionId,
-            sessionStore,
-            syncService.syncState,
-            SyncMeAppVisibility.isForeground,
-            CoroutineScope(sessionCoroutineScope.coroutineContext + dispatchers.io),
+            homeserver = homeserverUrl,
+            sessionId = sessionId,
+            sessionStore = sessionStore,
+            syncState = syncService.syncState,
+            visibility = SyncMeAppVisibility.isForeground,
+            scope = CoroutineScope(sessionCoroutineScope.coroutineContext + dispatchers.io),
             publishOwnPresence = { value ->
                 innerClient.setPresence(
-                    if (value == "online") {
-                        org.matrix.rustcomponents.sdk.PresenceState.ONLINE
-                    } else {
-                        org.matrix.rustcomponents.sdk.PresenceState.UNAVAILABLE
+                    when (value) {
+                        "online" -> org.matrix.rustcomponents.sdk.PresenceState.ONLINE
+                        "offline" -> org.matrix.rustcomponents.sdk.PresenceState.OFFLINE
+                        else -> org.matrix.rustcomponents.sdk.PresenceState.UNAVAILABLE
                     },
                     immediate = true,
                 )
             },
+            httpClient = okHttpClient,
+            userInteractionNanos = SyncMeAppVisibility.lastInteractionNanos,
+            sharePresence = sessionPreferencesStoreFactory.get(sessionId, sessionCoroutineScope).isSharePresenceEnabled(),
         )
     }
     override val presenceStates: StateFlow<Map<UserId, UserPresence>> get() = presenceService.states
     override fun trackPresence(userIds: Set<UserId>) = presenceService.track(userIds)
+    override fun trackPresence(
+        userIds: Set<UserId>,
+        priority: io.element.android.libraries.matrix.api.user.PresencePriority,
+    ) = presenceService.track(userIds, priority)
     override fun releasePresence(userIds: Set<UserId>) = presenceService.release(userIds)
+    override fun releasePresence(
+        userIds: Set<UserId>,
+        priority: io.element.android.libraries.matrix.api.user.PresencePriority,
+    ) = presenceService.release(userIds, priority)
 
     override val roomMembershipObserver = RoomMembershipObserver()
 
@@ -244,6 +257,8 @@ class RustMatrixClient(
         sessionCoroutineScope = sessionCoroutineScope
     )
     init {
+        // Start own-presence publication eagerly once syncService is initialized.
+        presenceService
         sessionCoroutineScope.launch {
             syncService.syncState.collect { state ->
                 StartupTrace.mark("matrix_sync_state_" + state.toString())

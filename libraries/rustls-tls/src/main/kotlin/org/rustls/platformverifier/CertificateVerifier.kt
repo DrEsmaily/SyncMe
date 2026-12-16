@@ -8,13 +8,19 @@ import android.net.http.X509TrustManagerExtensions
 import java.io.ByteArrayInputStream
 import java.security.KeyStore
 import java.security.KeyStoreException
+import java.security.cert.CertPathValidator
+import java.security.cert.CertPathValidatorException
 import java.security.cert.CertificateException
 import java.security.cert.CertificateExpiredException
 import java.security.cert.CertificateFactory
 import java.security.cert.CertificateNotYetValidException
 import java.security.cert.CertificateParsingException
+import java.security.cert.PKIXParameters
+import java.security.cert.PKIXRevocationChecker
+import java.security.cert.TrustAnchor
 import java.security.cert.X509Certificate
 import java.util.Date
+import java.util.EnumSet
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
 import timber.log.Timber
@@ -169,7 +175,7 @@ internal object CertificateVerifier {
         serverName: String,
         authMethod: String,
         allowedEkus: Array<String>,
-        @Suppress("UNUSED_PARAMETER") ocspResponse: ByteArray?,
+        ocspResponse: ByteArray?,
         time: Long,
         certChain: Array<ByteArray>,
     ): VerificationResult {
@@ -235,7 +241,7 @@ internal object CertificateVerifier {
         //
         // Returns the "the properly ordered chain used for verification as a list of X509Certificates.",
         // meaning a list from end-entity certificate to trust-anchor.
-        try {
+        val verifiedChain = try {
             trustManager.checkServerTrusted(certificateChain.toTypedArray(), authMethod, serverName)
         } catch (e: CertificateException) {
             // In test configurations we may see `checkServerTrusted` fail once vendored test
@@ -267,10 +273,41 @@ internal object CertificateVerifier {
             return VerificationResult(StatusCode.Unavailable, "Android trust verifier unavailable")
         }
 
-        // Android trust validation above and Rust hostname validation remain enabled.
-        // Do not add a PKIX revocation checker here: Android can synchronously fetch
-        // OCSP/CRL URLs, including on the JNI caller's thread, without a bounded wait.
+        // Evaluate stapled OCSP bytes strictly offline when the server provides them.
+        // Never perform online OCSP/CRL network fetches on the JNI caller's thread.
+        if (ocspResponse != null && ocspResponse.isNotEmpty() && isStapledOcspRevoked(verifiedChain, ocspResponse, time)) {
+            return VerificationResult(StatusCode.Revoked)
+        }
+
         return VerificationResult(StatusCode.Ok)
+    }
+
+    private fun isStapledOcspRevoked(
+        verifiedChain: List<X509Certificate>,
+        ocspResponse: ByteArray,
+        timeMillis: Long,
+    ): Boolean {
+        if (ocspResponse.isEmpty() || verifiedChain.size < 2) return false
+        return try {
+            val validator = CertPathValidator.getInstance("PKIX")
+            val checker = (validator.revocationChecker as? PKIXRevocationChecker) ?: return false
+            checker.options = EnumSet.of(
+                PKIXRevocationChecker.Option.ONLY_END_ENTITY,
+                PKIXRevocationChecker.Option.NO_FALLBACK,
+            )
+            checker.ocspResponses = mapOf(verifiedChain[0] to ocspResponse)
+            val params = PKIXParameters(setOf(TrustAnchor(verifiedChain[1], null))).apply {
+                date = Date(timeMillis)
+                addCertPathChecker(checker)
+            }
+            val certPath = certFactory.generateCertPath(listOf(verifiedChain[0]))
+            validator.validate(certPath, params)
+            false
+        } catch (e: CertPathValidatorException) {
+            e.reason == CertPathValidatorException.BasicReason.REVOKED
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun verifyCertUsage(certificate: X509Certificate, allowedEkus: Array<String>): Boolean {

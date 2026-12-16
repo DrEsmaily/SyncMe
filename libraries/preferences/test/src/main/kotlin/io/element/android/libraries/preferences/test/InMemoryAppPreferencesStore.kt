@@ -13,8 +13,12 @@ import io.element.android.libraries.matrix.api.tracing.LogLevel
 import io.element.android.libraries.matrix.api.tracing.TraceLogPack
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import io.element.android.libraries.preferences.api.store.CustomRoomTag
+import io.element.android.libraries.preferences.api.store.MAX_CUSTOM_ROOM_TAGS
+import io.element.android.libraries.preferences.api.store.MAX_CUSTOM_ROOM_TAG_NAME_LENGTH
 import io.element.android.libraries.preferences.api.store.NotificationSound
 import io.element.android.libraries.preferences.api.store.NotificationSoundChannelConfig
+import io.element.android.libraries.preferences.api.store.sanitizeCustomRoomTagIcon
+import io.element.android.libraries.preferences.api.store.takeCodePoints
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -187,53 +191,92 @@ class InMemoryAppPreferencesStore(
         )
     }
 
-    override fun getCustomRoomTagsFlow(): Flow<List<CustomRoomTag>> = customRoomTags
+    private val tagsLock = Any()
+    private val scopedCustomRoomTags = mutableMapOf("" to MutableStateFlow(customRoomTags))
+    private val scopedActiveCustomRoomTagIds = mutableMapOf("" to MutableStateFlow(setOfNotNull(activeCustomRoomTagId)))
+    private var legacyOwnerAccountId: String? = null
 
-    override fun getActiveCustomRoomTagIdFlow(): Flow<String?> = activeCustomRoomTagIds.map { it.firstOrNull() }
-
-    override fun getActiveCustomRoomTagIdsFlow(): Flow<Set<String>> = activeCustomRoomTagIds
-
-    override suspend fun toggleActiveCustomRoomTag(tagId: String) {
-        if (customRoomTags.value.none { it.id == tagId }) return
-        activeCustomRoomTagIds.update { if (tagId in it) it - tagId else it + tagId }
+    private fun tagsFlowFor(accountId: String): MutableStateFlow<List<CustomRoomTag>> = synchronized(tagsLock) {
+        scopedCustomRoomTags.getOrPut(accountId) {
+            val legacyTags = scopedCustomRoomTags[""]?.value.orEmpty()
+            if (accountId.isNotBlank() && legacyOwnerAccountId == null && legacyTags.isNotEmpty()) {
+                legacyOwnerAccountId = accountId
+                val legacyActive = scopedActiveCustomRoomTagIds[""]?.value.orEmpty()
+                scopedActiveCustomRoomTagIds[accountId] = MutableStateFlow(legacyActive)
+                scopedCustomRoomTags[""]?.value = emptyList()
+                scopedActiveCustomRoomTagIds[""]?.value = emptySet()
+                MutableStateFlow(legacyTags)
+            } else {
+                MutableStateFlow(emptyList())
+            }
+        }
     }
 
-    override suspend fun clearActiveCustomRoomTags() {
-        activeCustomRoomTagIds.value = emptySet()
+    private fun activeTagIdsFlowFor(accountId: String): MutableStateFlow<Set<String>> = synchronized(tagsLock) {
+        tagsFlowFor(accountId)
+        scopedActiveCustomRoomTagIds.getOrPut(accountId) { MutableStateFlow(emptySet()) }
     }
 
-    override suspend fun createCustomRoomTag(name: String, icon: String): String? {
-        val normalized = name.trim()
+    override fun getCustomRoomTagsFlow(accountId: String): Flow<List<CustomRoomTag>> = tagsFlowFor(accountId)
+
+    override fun getActiveCustomRoomTagIdFlow(accountId: String): Flow<String?> =
+        getActiveCustomRoomTagIdsFlow(accountId).map { it.firstOrNull() }
+
+    override fun getActiveCustomRoomTagIdsFlow(accountId: String): Flow<Set<String>> = activeTagIdsFlowFor(accountId)
+
+    override suspend fun toggleActiveCustomRoomTag(tagId: String, accountId: String) {
+        synchronized(tagsLock) {
+            val tagsFlow = tagsFlowFor(accountId)
+            val activeFlow = activeTagIdsFlowFor(accountId)
+            if (tagsFlow.value.none { it.id == tagId }) return
+            activeFlow.update { if (tagId in it) it - tagId else it + tagId }
+        }
+    }
+
+    override suspend fun clearActiveCustomRoomTags(accountId: String) = synchronized(tagsLock) {
+        activeTagIdsFlowFor(accountId).value = emptySet()
+    }
+
+    override suspend fun createCustomRoomTag(name: String, icon: String, accountId: String): String? = synchronized(tagsLock) {
+        val normalized = name.trim().takeCodePoints(MAX_CUSTOM_ROOM_TAG_NAME_LENGTH)
         if (normalized.isBlank()) return null
-        if (customRoomTags.value.any { it.name.equals(normalized, ignoreCase = true) }) return null
+        val tagsFlow = tagsFlowFor(accountId)
+        if (tagsFlow.value.size >= MAX_CUSTOM_ROOM_TAGS) return null
+        if (tagsFlow.value.any { it.name.equals(normalized, ignoreCase = true) }) return null
         val id = java.util.UUID.randomUUID().toString()
-        customRoomTags.value = customRoomTags.value + CustomRoomTag(id, normalized, emptySet(), icon)
+        val sanitizedIcon = sanitizeCustomRoomTagIcon(icon)
+        tagsFlow.value = tagsFlow.value + CustomRoomTag(id, normalized, emptySet(), sanitizedIcon)
         return id
     }
 
-    override suspend fun renameCustomRoomTag(tagId: String, name: String): Boolean {
-        val normalized = name.trim().take(32)
-        if (normalized.isBlank() || customRoomTags.value.any { it.id != tagId && it.name.equals(normalized, ignoreCase = true) }) return false
-        if (customRoomTags.value.none { it.id == tagId }) return false
-        customRoomTags.value = customRoomTags.value.map { if (it.id == tagId) it.copy(name = normalized) else it }
+    override suspend fun renameCustomRoomTag(tagId: String, name: String, accountId: String): Boolean = synchronized(tagsLock) {
+        val normalized = name.trim().takeCodePoints(MAX_CUSTOM_ROOM_TAG_NAME_LENGTH)
+        val tagsFlow = tagsFlowFor(accountId)
+        if (normalized.isBlank() || tagsFlow.value.any { it.id != tagId && it.name.equals(normalized, ignoreCase = true) }) return false
+        if (tagsFlow.value.none { it.id == tagId }) return false
+        tagsFlow.value = tagsFlow.value.map { if (it.id == tagId) it.copy(name = normalized) else it }
         return true
     }
 
-    override suspend fun clearCustomRoomTagChats(tagId: String) {
-        customRoomTags.value = customRoomTags.value.map { if (it.id == tagId) it.copy(roomIds = emptySet()) else it }
+    override suspend fun clearCustomRoomTagChats(tagId: String, accountId: String) = synchronized(tagsLock) {
+        val tagsFlow = tagsFlowFor(accountId)
+        tagsFlow.value = tagsFlow.value.map { if (it.id == tagId) it.copy(roomIds = emptySet()) else it }
     }
 
-    override suspend fun deleteCustomRoomTag(tagId: String) {
-        customRoomTags.value = customRoomTags.value.filterNot { it.id == tagId }
-        activeCustomRoomTagIds.update { it - tagId }
+    override suspend fun deleteCustomRoomTag(tagId: String, accountId: String) = synchronized(tagsLock) {
+        val tagsFlow = tagsFlowFor(accountId)
+        tagsFlow.value = tagsFlow.value.filterNot { it.id == tagId }
+        activeTagIdsFlowFor(accountId).update { it - tagId }
     }
 
-    override suspend fun setActiveCustomRoomTagId(tagId: String?) {
-        activeCustomRoomTagIds.value = setOfNotNull(tagId?.takeIf { id -> customRoomTags.value.any { it.id == id } })
+    override suspend fun setActiveCustomRoomTagId(tagId: String?, accountId: String) = synchronized(tagsLock) {
+        val tagsFlow = tagsFlowFor(accountId)
+        activeTagIdsFlowFor(accountId).value = setOfNotNull(tagId?.takeIf { id -> tagsFlow.value.any { it.id == id } })
     }
 
-    override suspend fun toggleRoomInCustomTag(tagId: String, roomId: String) {
-        customRoomTags.value = customRoomTags.value.map { tag ->
+    override suspend fun toggleRoomInCustomTag(tagId: String, roomId: String, accountId: String) = synchronized(tagsLock) {
+        val tagsFlow = tagsFlowFor(accountId)
+        tagsFlow.value = tagsFlow.value.map { tag ->
             if (tag.id != tagId) tag else {
                 val rooms = tag.roomIds.toMutableSet()
                 if (!rooms.add(roomId)) rooms.remove(roomId)

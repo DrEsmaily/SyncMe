@@ -19,11 +19,32 @@ import kotlinx.coroutines.flow.Flow
  * Each getter returns a flow that emits the current value straight away and then again on every change.
  * The default each preference falls back to when it has never been set is given on the getter.
  */
+const val MAX_CUSTOM_ROOM_TAGS = 3
+const val MAX_CUSTOM_ROOM_TAG_NAME_LENGTH = 20
+const val DEFAULT_CUSTOM_ROOM_TAG_ICON = "◈"
+
+fun String.takeCodePoints(maxCodePoints: Int): String {
+    if (maxCodePoints <= 0 || isEmpty()) return ""
+    val total = codePointCount(0, length)
+    if (total <= maxCodePoints) return this
+    return substring(0, offsetByCodePoints(0, maxCodePoints))
+}
+
+fun String.codePointLength(): Int = codePointCount(0, length)
+
+fun sanitizeCustomRoomTagIcon(icon: String): String {
+    val trimmed = icon.trim()
+    if (trimmed.isEmpty() || trimmed.equals("TAG", ignoreCase = true)) {
+        return DEFAULT_CUSTOM_ROOM_TAG_ICON
+    }
+    return trimmed.takeCodePoints(1)
+}
+
 data class CustomRoomTag(
     val id: String,
     val name: String,
     val roomIds: Set<String>,
-    val icon: String = "◈",
+    val icon: String = DEFAULT_CUSTOM_ROOM_TAG_ICON,
 )
 
 interface AppPreferencesStore {
@@ -155,33 +176,38 @@ interface AppPreferencesStore {
     /** Single-snapshot read of all sound prefs; used at boot to seed channels without N reads. */
     suspend fun getNotificationSoundChannelConfig(): NotificationSoundChannelConfig
 
-    /** Locally stored SyncMe room tags. These never leave the device. */
-    fun getCustomRoomTagsFlow(): Flow<List<CustomRoomTag>>
+    /** Locally stored SyncMe room tags, isolated per account when [accountId] is provided. */
+    fun getCustomRoomTagsFlow(accountId: String = ""): Flow<List<CustomRoomTag>>
 
     /** The selected custom room tag, or null when no custom tag filter is active. */
-    fun getActiveCustomRoomTagIdFlow(): Flow<String?>
+    fun getActiveCustomRoomTagIdFlow(accountId: String = ""): Flow<String?>
 
-    fun getActiveCustomRoomTagIdsFlow(): Flow<Set<String>>
+    fun getActiveCustomRoomTagIdsFlow(accountId: String = ""): Flow<Set<String>>
 
-    suspend fun toggleActiveCustomRoomTag(tagId: String)
+    suspend fun toggleActiveCustomRoomTag(tagId: String, accountId: String = "")
 
-    suspend fun clearActiveCustomRoomTags()
+    suspend fun clearActiveCustomRoomTags(accountId: String = "")
 
-    /** Creates a tag and returns its stable id, or null for blank/duplicate names. */
-    suspend fun createCustomRoomTag(name: String, icon: String = "◈"): String?
+    /** Creates a tag and returns its stable id, or null for blank/duplicate names or when the 3-tag limit is reached. */
+    suspend fun createCustomRoomTag(
+        name: String,
+        icon: String = DEFAULT_CUSTOM_ROOM_TAG_ICON,
+        accountId: String = "",
+    ): String?
+
+    /** Renames a tag when valid and non-duplicate. */
+    suspend fun renameCustomRoomTag(tagId: String, name: String, accountId: String = ""): Boolean
+
+    suspend fun clearCustomRoomTagChats(tagId: String, accountId: String = "")
 
     /** Deletes a tag and clears the active selection when it points to this tag. */
-    suspend fun renameCustomRoomTag(tagId: String, name: String): Boolean
-
-    suspend fun clearCustomRoomTagChats(tagId: String)
-
-    suspend fun deleteCustomRoomTag(tagId: String)
+    suspend fun deleteCustomRoomTag(tagId: String, accountId: String = "")
 
     /** Selects a custom tag filter. Pass null to clear it. */
-    suspend fun setActiveCustomRoomTagId(tagId: String?)
+    suspend fun setActiveCustomRoomTagId(tagId: String?, accountId: String = "")
 
     /** Adds/removes [roomId] from [tagId]. */
-    suspend fun toggleRoomInCustomTag(tagId: String, roomId: String)
+    suspend fun toggleRoomInCustomTag(tagId: String, roomId: String, accountId: String = "")
 
     /** Erases every app preference, so they all fall back to their defaults. */
     suspend fun reset()

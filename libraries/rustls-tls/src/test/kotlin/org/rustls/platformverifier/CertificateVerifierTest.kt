@@ -73,18 +73,28 @@ class CertificateVerifierTest : RobolectricTest() {
         assertThat(verifyChain(chain = arrayOf(byteArrayOf(1, 2, 3)))).isEqualTo(5)
     }
 
+    @Test
+    fun `empty and non-revoked stapled ocsp payloads pass offline without extra trust calls`() {
+        assertThat(verifyChain(ocspResponse = byteArrayOf())).isEqualTo(0)
+        assertThat(verifyChain(ocspResponse = byteArrayOf(0x30, 0x03, 0x0a, 0x01, 0x00))).isEqualTo(0)
+        verify(exactly = 2) {
+            anyConstructed<X509TrustManagerExtensions>().checkServerTrusted(any(), "RSA", "localhost")
+        }
+    }
+
     // Invoke the exact JNI entry point, including its private result code field.
     private fun verifyChain(
         chain: Array<ByteArray> = arrayOf(certificate.encoded),
         time: Long = validTime,
         allowedEkus: Array<String> = arrayOf("1.3.6.1.5.5.7.3.1"),
+        ocspResponse: ByteArray? = null,
     ): Int {
         val method = CertificateVerifier::class.java.getDeclaredMethod(
             "verifyCertificateChain", Context::class.java, String::class.java, String::class.java,
             Array<String>::class.java, ByteArray::class.java, Long::class.javaPrimitiveType, Array<ByteArray>::class.java,
         ).apply { isAccessible = true }
         val result = method.invoke(
-            null, ApplicationProvider.getApplicationContext<Context>(), "localhost", "RSA", allowedEkus, null, time, chain,
+            null, ApplicationProvider.getApplicationContext<Context>(), "localhost", "RSA", allowedEkus, ocspResponse, time, chain,
         )
         return result.javaClass.getDeclaredField("code").apply { isAccessible = true }.getInt(result)
     }

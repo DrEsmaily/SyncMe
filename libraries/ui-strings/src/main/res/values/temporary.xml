@@ -54,4 +54,79 @@
     <string name="syncme_calendar_gregorian">Gregorian</string>
     <string name="syncme_calendar_persian">Persian (Solar Hijri)</string>
     <string name="syncme_calendar_persian_short">Persian</string>
+    <string name="syncme_presence_last_seen_just_now">Last seen just now</string>
+    <string name="syncme_presence_last_seen_long_ago">Last seen long time ago</string>
+    <plurals name="syncme_presence_last_seen_minutes">
+        <item quantity="one">Last seen %1$d minute ago</item>
+        <item quantity="other">Last seen %1$d minutes ago</item>
+    </plurals>
+    <plurals name="syncme_presence_last_seen_hours">
+        <item quantity="one">Last seen %1$d hour ago</item>
+        <item quantity="other">Last seen %1$d hours ago</item>
+    </plurals>
+    <plurals name="syncme_presence_last_seen_days">
+        <item quantity="one">Last seen %1$d day ago</item>
+        <item quantity="other">Last seen %1$d days ago</item>
+    </plurals>
+    <plurals name="syncme_presence_last_seen_weeks">
+        <item quantity="one">Last seen %1$d week ago</item>
+        <item quantity="other">Last seen %1$d weeks ago</item>
+    </plurals>
+    <plurals name="syncme_presence_last_seen_months">
+        <item quantity="one">Last seen %1$d month ago</item>
+        <item quantity="other">Last seen %1$d months ago</item>
+    </plurals>
+    <string name="syncme_close_group_action">Close group for everyone</string>
+    <string name="syncme_close_group_confirm_title">Close group for everyone?</string>
+    <string name="syncme_close_group_confirm_body">All members you can moderate will be banned and you will leave. This does not erase past messages, downloaded files or federated copies. This action cannot be undone automatically.</string>
+    <string name="syncme_close_group_confirm_button">Close group</string>
+    <string name="syncme_close_group_in_progress">Closing group…</string>
+    <string name="syncme_close_group_error_members_unavailable">Couldn’t load all group members. Check your connection and try again.</string>
+    <string name="syncme_close_group_error_no_moderatable_members">No members are available to remove. Use Leave room if you are the only member.</string>
+    <string name="syncme_close_group_error_higher_role">A member has equal or higher privileges; transfer ownership or lower their role first.</string>
+    <plurals name="syncme_close_group_error_partial">
+        <item quantity="one">Group closure stopped after removing %1$d of %2$d member (%3$d failed).</item>
+        <item quantity="other">Group closure stopped after removing %1$d of %2$d members (%3$d failed).</item>
+    </plurals>
+    <string name="syncme_tags_manage_title">Manage tags</string>
+    <string name="syncme_tags_create_title">Create tag</string>
+    <string name="syncme_tags_details_title">Tag details</string>
+    <string name="syncme_tags_rename_title">Rename tag</string>
+    <plurals name="syncme_tags_subtitle">
+        <item quantity="one">Organize your chats with up to %1$d custom tag.</item>
+        <item quantity="other">Organize your chats with up to %1$d custom tags.</item>
+    </plurals>
+    <string name="syncme_tags_favorite">Favorite</string>
+    <string name="syncme_tags_built_in">Built-in</string>
+    <string name="syncme_tags_custom_heading">Custom tags</string>
+    <string name="syncme_tags_empty">No custom tags yet.</string>
+    <string name="syncme_tags_create_new_button">+ Create new tag</string>
+    <plurals name="syncme_tags_limit_reached">
+        <item quantity="one">You’ve reached the limit of %1$d tag. Delete a tag to create another.</item>
+        <item quantity="other">You’ve reached the limit of %1$d tags. Delete a tag to create another.</item>
+    </plurals>
+    <plurals name="syncme_tags_used_count">
+        <item quantity="one">%1$d of %2$d tag used</item>
+        <item quantity="other">%1$d of %2$d tags used</item>
+    </plurals>
+    <string name="syncme_tags_name_label">Tag name</string>
+    <string name="syncme_tags_name_placeholder">Add tag name</string>
+    <string name="syncme_tags_preview">Preview</string>
+    <string name="syncme_tags_save">Save</string>
+    <plurals name="syncme_tags_create_hint">
+        <item quantity="one">You can create up to %1$d custom tag. New tags are not selected automatically.</item>
+        <item quantity="other">You can create up to %1$d custom tags. New tags are not selected automatically.</item>
+    </plurals>
+    <string name="syncme_tags_deleted_notice">Tag no longer exists.</string>
+    <plurals name="syncme_tags_chats_count">
+        <item quantity="one">%1$d chat</item>
+        <item quantity="other">%1$d chats</item>
+    </plurals>
+    <string name="syncme_tags_rename_action">Rename</string>
+    <string name="syncme_tags_view_chats_action">View tagged chats</string>
+    <string name="syncme_tags_remove_from_chats_action">Remove from chats</string>
+    <string name="syncme_tags_remove_from_chats_subtitle">Keep all conversations</string>
+    <string name="syncme_tags_delete_action">Delete tag</string>
+    <string name="syncme_tags_delete_confirm_title">Delete this tag?</string>
+    <string name="syncme_tags_delete_confirm_body">Chats will remain, only the tag will be removed.</string>
 </resources>

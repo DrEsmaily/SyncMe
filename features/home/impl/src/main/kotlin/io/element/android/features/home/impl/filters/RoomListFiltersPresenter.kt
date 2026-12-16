@@ -11,58 +11,62 @@ package io.element.android.features.home.impl.filters
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import dev.zacsweers.metro.Inject
 import io.element.android.features.home.impl.filters.selection.FilterSelectionStrategy
 import io.element.android.libraries.architecture.Presenter
+import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.preferences.api.store.AppPreferencesStore
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.flow.first
 
 @Inject
 class RoomListFiltersPresenter(
     private val filterSelectionStrategy: FilterSelectionStrategy,
     private val appPreferencesStore: AppPreferencesStore,
+    private val sessionId: SessionId,
 ) : Presenter<RoomListFiltersState> {
     @Composable
     override fun present(): RoomListFiltersState {
         val coroutineScope = rememberCoroutineScope()
-        val customTags by appPreferencesStore.getCustomRoomTagsFlow().collectAsState(emptyList())
-        val activeCustomTagIds by appPreferencesStore.getActiveCustomRoomTagIdsFlow().collectAsState(emptySet())
+        val accountId = sessionId.value
+        val customTags by remember(accountId) {
+            appPreferencesStore.getCustomRoomTagsFlow(accountId)
+        }.collectAsState(emptyList())
+        val activeCustomTagIds by remember(accountId) {
+            appPreferencesStore.getActiveCustomRoomTagIdsFlow(accountId)
+        }.collectAsState(emptySet())
 
         fun handleEvent(event: RoomListFiltersEvent) {
             when (event) {
                 RoomListFiltersEvent.ClearSelectedFilters -> {
                     filterSelectionStrategy.clear()
-                    coroutineScope.launch { appPreferencesStore.clearActiveCustomRoomTags() }
+                    coroutineScope.launch { appPreferencesStore.clearActiveCustomRoomTags(accountId) }
                 }
                 is RoomListFiltersEvent.ToggleFilter -> {
                     filterSelectionStrategy.toggle(event.filter)
                 }
                 is RoomListFiltersEvent.SelectCustomTag -> {
                     coroutineScope.launch {
-                        appPreferencesStore.toggleActiveCustomRoomTag(event.tagId)
+                        appPreferencesStore.toggleActiveCustomRoomTag(event.tagId, accountId)
                     }
                 }
                 is RoomListFiltersEvent.CreateCustomTag -> {
                     coroutineScope.launch {
-                        // SyncMe allows at most three personal tags per account.
-                        // Re-read stored tags to avoid accepting rapid duplicate create taps.
-                        if (appPreferencesStore.getCustomRoomTagsFlow().first().size < 3) {
-                            appPreferencesStore.createCustomRoomTag(event.name, event.icon)
-                        }
+                        // Store enforces the 3-tag per-account limit atomically inside DataStore.edit.
+                        appPreferencesStore.createCustomRoomTag(event.name, event.icon, accountId)
                     }
                 }
                 is RoomListFiltersEvent.RenameCustomTag -> {
-                    coroutineScope.launch { appPreferencesStore.renameCustomRoomTag(event.tagId, event.name) }
+                    coroutineScope.launch { appPreferencesStore.renameCustomRoomTag(event.tagId, event.name, accountId) }
                 }
                 is RoomListFiltersEvent.ClearCustomTagChats -> {
-                    coroutineScope.launch { appPreferencesStore.clearCustomRoomTagChats(event.tagId) }
+                    coroutineScope.launch { appPreferencesStore.clearCustomRoomTagChats(event.tagId, accountId) }
                 }
                 is RoomListFiltersEvent.DeleteCustomTag -> {
                     coroutineScope.launch {
-                        appPreferencesStore.deleteCustomRoomTag(event.tagId)
+                        appPreferencesStore.deleteCustomRoomTag(event.tagId, accountId)
                     }
                 }
             }

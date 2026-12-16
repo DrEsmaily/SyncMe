@@ -12,18 +12,33 @@ import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-private val ALLOWED_CDN_REDIRECT_HOSTS = setOf(
+private val DEFAULT_ALLOWED_CDN_REDIRECT_HOSTS = setOf(
     "github.com",
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
 )
 
+internal fun allowedRedirectHosts(allowedApkPrefix: String = activeAllowedApkPrefix()): Set<String> {
+    val prefixHost = runCatching {
+        URL(allowedApkPrefix).takeIf { it.protocol.equals("https", ignoreCase = true) }?.host?.lowercase()
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+    return if (prefixHost != null) DEFAULT_ALLOWED_CDN_REDIRECT_HOSTS + prefixHost else DEFAULT_ALLOWED_CDN_REDIRECT_HOSTS
+}
+
 /** App-owned recovery transfer. Partial files survive process death; only verify() can authorize installation. */
 internal class ResumableUpdateDownload(
     private val directory: File,
+    private val allowedApkPrefix: String = activeAllowedApkPrefix(),
     private val connect: (String) -> HttpsURLConnection = { url -> URL(url).openConnection() as HttpsURLConnection },
 ) {
     fun file(release: UpdateRelease): File = File(directory, "${release.sha256}.apk")
+
+    fun cleanupExcept(keepSha256: String? = null) {
+        if (!directory.isDirectory) return
+        val keepName = keepSha256?.let { "$it.apk" }
+        directory.listFiles { f -> f.isFile && f.name.endsWith(".apk") && f.name != keepName }
+            ?.forEach { runCatching { it.delete() } }
+    }
 
     fun seed(release: UpdateRelease, source: File, downloadedBytes: Long) {
         directory.mkdirs()
@@ -46,6 +61,7 @@ internal class ResumableUpdateDownload(
     }
 
     private fun openTransferConnection(initialUrl: String, offset: Long): HttpsURLConnection {
+        val permittedHosts = allowedRedirectHosts(allowedApkPrefix)
         var currentUrl = initialUrl
         for (hop in 0..3) {
             val connection = connect(currentUrl)
@@ -67,7 +83,7 @@ internal class ResumableUpdateDownload(
                         ?: throw IOException("Missing update redirect target")
                     val resolved = URL(URL(currentUrl), location)
                     if (!resolved.protocol.equals("https", ignoreCase = true) ||
-                        resolved.host.lowercase() !in ALLOWED_CDN_REDIRECT_HOSTS
+                        resolved.host.lowercase() !in permittedHosts
                     ) {
                         throw IOException("Disallowed update redirect host or scheme")
                     }

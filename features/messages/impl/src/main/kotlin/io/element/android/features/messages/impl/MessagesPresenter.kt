@@ -232,7 +232,16 @@ class MessagesPresenter(
             if (roomInfo.joinedMembersCount <= 128) room.updateMembers()
         }
         val joinedUsers = membersState.joinedRoomMembers().map { it.userId }.toSet()
-        val presenceStates = matrixClient.observePresence(joinedUsers)
+        val trackedPresenceUsers = if (roomInfo.isDm) setOfNotNull(dmRoomMember?.userId) else joinedUsers
+        val presenceStates = matrixClient.observePresence(
+            users = trackedPresenceUsers,
+            priority = if (roomInfo.isDm) {
+                io.element.android.libraries.matrix.api.user.PresencePriority.HIGH
+            } else {
+                io.element.android.libraries.matrix.api.user.PresencePriority.LOW
+            },
+            maxTracked = if (roomInfo.isDm) 1 else 48,
+        )
         val dmPresence = dmRoomMember?.userId?.let(presenceStates::get) ?: UserPresence.Unknown
         val onlineMemberCount = if (roomInfo.isDm) null else presenceStates.onlineMemberCount(joinedUsers, roomInfo.joinedMembersCount)
 

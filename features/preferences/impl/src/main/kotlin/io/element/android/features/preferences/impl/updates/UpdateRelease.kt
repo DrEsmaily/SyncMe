@@ -43,6 +43,8 @@ internal data class UpdateRelease(
         private val versionPattern = Regex("[0-9]+(\\.[0-9]+){1,3}")
         private val tagPattern = Regex("^v?([0-9]+(?:\\.[0-9]+){1,3})(?:-build([1-9][0-9]*))?$")
         private val assetBuildPattern = Regex("-build([1-9][0-9]*)(?:-|\\.)")
+        private val bodyVersionCodePattern =
+            Regex("(?:^|[\\s(])`?(?:APK\\s+)?versionCode`?(?:\\s*[:=]\\s*|\\s+)`?([1-9][0-9]{0,9})`?(?=[\\s),.]|$)", RegexOption.IGNORE_CASE)
         private val sha256Pattern = Regex("[0-9a-f]{64}")
 
         fun parse(json: String, allowedApkPrefix: String = activeAllowedApkPrefix()): UpdateRelease {
@@ -81,6 +83,9 @@ internal data class UpdateRelease(
             if (tagBuild != null && assetBuild != null) {
                 require(tagBuild == assetBuild) { "Release tag build and APK filename build must match" }
             }
+            val bodyCode = bodyVersionCodePattern.find(data.optString("body", ""))
+                ?.groupValues?.get(1)?.toLongOrNull()
+                ?.takeIf { it in 1..2_100_000_000L }
             val size = selected.getLong("size")
             val digest = selected.getString("digest").lowercase()
             require(digest.startsWith("sha256:")) { "Release asset must provide a SHA-256 digest" }
@@ -90,7 +95,7 @@ internal data class UpdateRelease(
             requireAllowedDownloadUrl(downloadUrl, allowedApkPrefix)
             return UpdateRelease(
                 version = version,
-                versionCode = null,
+                versionCode = bodyCode,
                 size = size,
                 sha256 = hash,
                 json = rawJson,

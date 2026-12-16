@@ -35,6 +35,8 @@ import io.element.android.features.messages.impl.timeline.factories.TimelineItem
 import io.element.android.features.messages.impl.timeline.factories.TimelineItemsFactoryConfig
 import io.element.android.features.messages.impl.timeline.model.NewEventState
 import io.element.android.features.messages.impl.timeline.model.TimelineItem
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemAttachmentsContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemGalleryContent
 import io.element.android.features.messages.impl.timeline.model.virtual.TimelineItemReadMarkerModel
 import io.element.android.features.messages.impl.timeline.model.virtual.TimelineItemTypingNotificationModel
 import io.element.android.features.messages.impl.timeline.protection.TimelineProtectionEvent
@@ -54,6 +56,7 @@ import io.element.android.libraries.di.annotations.SessionCoroutineScope
 import io.element.android.libraries.featureflag.api.FeatureFlagService
 import io.element.android.libraries.featureflag.api.FeatureFlags
 import io.element.android.libraries.matrix.api.core.EventId
+import io.element.android.libraries.matrix.api.core.TransactionId
 import io.element.android.libraries.matrix.api.core.UniqueId
 import io.element.android.libraries.matrix.api.core.asEventId
 import io.element.android.libraries.matrix.api.room.JoinedRoom
@@ -170,20 +173,29 @@ class TimelinePresenter(
         // matrix-sdk-ui. Avoid a second send-queue subscription here: the extra observer duplicated
         // high-frequency progress events and could interfere with upload throughput on large files.
         val mediaUploadProgress = remember(timelineItems) {
-            timelineItems.asSequence()
-                .filterIsInstance<TimelineItem.Event>()
-                .mapNotNull { item ->
-                    val transactionId = item.transactionId ?: return@mapNotNull null
-                    val state = item.localSendState as? LocalEventSendState.Sending.MediaWithProgress
-                        ?: return@mapNotNull null
-                    val total = state.total
-                    if (total <= 0L) return@mapNotNull null
-                    val fraction = (state.progress.toDouble() / total.toDouble())
-                        .toFloat()
-                        .coerceIn(0f, 1f)
-                    transactionId to fraction
+            var map: MutableMap<TransactionId, Float>? = null
+            for (item in timelineItems) {
+                if (item !is TimelineItem.Event) continue
+                val state = item.localSendState as? LocalEventSendState.Sending.MediaWithProgress ?: continue
+                val transactionId = item.transactionId ?: continue
+                val total = state.total
+                if (total <= 0L) continue
+                val fileFraction = (state.progress.toDouble() / total.toDouble()).coerceIn(0.0, 1.0)
+                val itemCount = when (val content = item.content) {
+                    is TimelineItemGalleryContent -> content.items.size
+                    is TimelineItemAttachmentsContent -> content.attachments.size
+                    else -> 1
+                }.coerceAtLeast(1)
+                val overallFraction = if (itemCount > 1) {
+                    val clampedIndex = state.index.coerceIn(0L, (itemCount - 1).toLong())
+                    ((clampedIndex.toDouble() + fileFraction) / itemCount.toDouble()).toFloat().coerceIn(0f, 1f)
+                } else {
+                    fileFraction.toFloat()
                 }
-                .toMap()
+                if (map == null) map = HashMap(2)
+                map[transactionId] = overallFraction
+            }
+            map ?: emptyMap()
         }
 
         val resolveVerifiedUserSendFailureState = resolveVerifiedUserSendFailurePresenter.present()

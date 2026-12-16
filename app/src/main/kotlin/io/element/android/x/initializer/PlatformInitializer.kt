@@ -54,6 +54,10 @@ class PlatformInitializer : Initializer<Unit> {
         // Keep the native SDK's existing baseline behavior when diagnostics are
         // disabled, but do NOT force DEBUG, activate extra network targets, or
         // run the audit-specific event capture in normal operation.
+        val auditLogDirectory = java.io.File(context.filesDir, "syncme-native-audit-logs")
+        if (!tlsAuditEnabled && !resetTraceEnabled) {
+            runCatching { if (auditLogDirectory.exists()) auditLogDirectory.deleteRecursively() }
+        }
         val auditTargets = if (tlsAuditEnabled) listOf(
             "matrix_sdk::http_client",
             "matrix_sdk::client",
@@ -66,7 +70,7 @@ class PlatformInitializer : Initializer<Unit> {
             TlsAudit.record(
                 "RUST_TRACING_CONFIG",
                 "network_targets=" + auditTargets.joinToString(",") +
-                    " level=DEBUG native_log_files=cache/logs",
+                    " level=DEBUG native_log_files=files/syncme-native-audit-logs",
             )
         }
         val resetTargets = if (resetTraceEnabled) listOf(
@@ -79,24 +83,21 @@ class PlatformInitializer : Initializer<Unit> {
             "matrix_sdk::event_cache",
         ) else emptyList()
         val effectiveLevel = if (tlsAuditEnabled || resetTraceEnabled) LogLevel.DEBUG else logLevel
+        val configuredLogPacks = runBlocking { preferencesStore.getTracingLogPacksFlow().first() }
         val tracingConfiguration = TracingConfiguration(
             writesToLogcat = runBlocking { featureFlagService.isFeatureEnabled(FeatureFlags.PrintLogsToLogcat) },
-            writesToFilesConfiguration = if (resetTraceEnabled) {
+            writesToFilesConfiguration = if (tlsAuditEnabled || resetTraceEnabled) {
                 WriteToFilesConfiguration.Enabled(
-                    directory = java.io.File(context.cacheDir, "logs").also { it.mkdirs() }.absolutePath,
-                    filenamePrefix = "syncme-reset-rust",
+                    directory = auditLogDirectory.also { it.mkdirs() }.absolutePath,
+                    filenamePrefix = if (resetTraceEnabled) "syncme-reset-rust" else "logs",
                     numberOfFiles = 8,
                 )
-            } else if (tlsAuditEnabled) {
-                bugReporter.createWriteToFilesConfiguration()
             } else {
-                WriteToFilesConfiguration.Disabled
+                bugReporter.createWriteToFilesConfiguration()
             },
             logLevel = effectiveLevel,
             extraTargets = listOf(ELEMENT_X_TARGET) + auditTargets + resetTargets,
-            traceLogPacks = if (tlsAuditEnabled || resetTraceEnabled) {
-                runBlocking { preferencesStore.getTracingLogPacksFlow().first() }
-            } else emptySet(),
+            traceLogPacks = configuredLogPacks,
             sdkSentryDsn = appBindings.sentrySdkDsn()?.value?.takeIf { it.isNotBlank() },
         )
         bugReporter.setCurrentTracingLogLevel(effectiveLevel.name)
