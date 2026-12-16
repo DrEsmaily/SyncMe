@@ -1,6 +1,6 @@
 # SyncMe for Android
 
-**An Android Matrix messenger built for everyday conversations.** SyncMe makes conversations easier to organize, media transfers easier to follow, and the interface easier to use in Persian and other right-to-left languages. It is an independent fork of Element X Android, maintained by DrEsmaily.
+**An Android Matrix messenger built for everyday conversations.** SyncMe makes conversations easier to organize, media transfers easier to follow, and the interface easier to use in right-to-left languages. It is an independent fork of Element X Android, maintained by DrEsmaily.
 
 [Releases](https://github.com/DrEsmaily/SyncMe/releases) · [Changelog](CHANGELOG.md) · [Architecture](docs/engineering/architecture.md) · [Documentation](docs/README.md) · [Release process](docs/engineering/release-process.md) · [Issues](https://github.com/DrEsmaily/SyncMe/issues)
 
