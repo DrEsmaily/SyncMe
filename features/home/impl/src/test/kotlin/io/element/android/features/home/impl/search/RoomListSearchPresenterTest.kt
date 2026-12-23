@@ -12,8 +12,10 @@ import com.google.common.truth.Truth.assertThat
 import io.element.android.features.home.impl.datasource.aRoomListRoomSummaryFactory
 import io.element.android.libraries.dateformatter.test.FakeDateFormatter
 import io.element.android.libraries.eventformatter.test.FakeRoomLatestEventFormatter
+import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.roomlist.RoomListFilter
 import io.element.android.libraries.matrix.api.roomlist.RoomListService
+import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.matrix.test.room.aRoomSummary
 import io.element.android.libraries.matrix.test.roomlist.FakeDynamicRoomList
 import io.element.android.libraries.matrix.test.roomlist.FakeRoomListService
@@ -136,6 +138,7 @@ class RoomListSearchPresenterTest {
             initialState.eventSink(RoomListSearchEvent.UpdateVisibleRange(IntRange(0, 9)))
             // Give time for the coroutine to complete
             testScheduler.advanceUntilIdle()
+            cancelAndIgnoreRemainingEvents()
 
             assert(loadMoreLambda).isCalledOnce()
         }
@@ -144,6 +147,7 @@ class RoomListSearchPresenterTest {
 
 fun TestScope.createRoomListSearchPresenter(
     roomListService: RoomListService = FakeRoomListService(),
+    matrixClient: MatrixClient = FakeMatrixClient(),
 ): RoomListSearchPresenter {
     return RoomListSearchPresenter(
         dataSourceFactory = object : RoomListSearchDataSource.Factory {
@@ -158,6 +162,7 @@ fun TestScope.createRoomListSearchPresenter(
                     coroutineScope = coroutineScope,
                 )
             }
-        }
+        },
+        matrixClient = matrixClient,
     )
 }

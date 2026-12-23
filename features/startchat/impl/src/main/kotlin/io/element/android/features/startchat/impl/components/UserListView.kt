@@ -34,6 +34,7 @@ import io.element.android.libraries.designsystem.theme.components.HorizontalDivi
 import io.element.android.libraries.designsystem.theme.components.ListSectionHeader
 import io.element.android.libraries.designsystem.utils.lazyColumnContentPadding
 import io.element.android.libraries.matrix.api.user.MatrixUser
+import io.element.android.libraries.matrix.api.user.UserPresence
 import io.element.android.libraries.matrix.ui.components.CheckableUserRow
 import io.element.android.libraries.matrix.ui.components.CheckableUserRowData
 import io.element.android.libraries.matrix.ui.components.SelectedUsersRowList
@@ -63,6 +64,7 @@ fun UserListView(
             showLoader = state.showSearchLoader,
             isMultiSelectionEnable = state.isMultiSelectionEnabled,
             showBackButton = showBackButton,
+            presenceStates = state.presenceStates,
             onActiveChange = { state.eventSink(UserListEvent.OnSearchActiveChanged(it)) },
             onUserSelect = {
                 state.eventSink(UserListEvent.AddToSelection(it))
@@ -115,6 +117,7 @@ fun UserListView(
                                 avatarData = recentDirectRoom.matrixUser.getAvatarData(AvatarSize.UserListItem),
                                 name = recentDirectRoom.matrixUser.getBestName(),
                                 subtext = recentDirectRoom.matrixUser.userId.value,
+                                presence = state.presenceStates[recentDirectRoom.matrixUser.userId] ?: UserPresence.Unknown,
                             ),
                         )
                         if (index < state.recentDirectRooms.lastIndex) {

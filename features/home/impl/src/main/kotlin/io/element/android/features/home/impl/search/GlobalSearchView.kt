@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -88,9 +89,11 @@ import io.element.android.libraries.designsystem.utils.lazyColumnContentPadding
 import io.element.android.libraries.designsystem.utils.scaffoldScrollableContentInsets
 import io.element.android.libraries.matrix.api.core.EventId
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.user.UserPresence
 import io.element.android.libraries.matrix.ui.components.AttachmentThumbnail
 import io.element.android.libraries.matrix.ui.components.AttachmentThumbnailInfo
 import io.element.android.libraries.matrix.ui.model.getAvatarData
+import io.element.android.libraries.matrix.ui.presence.PresenceIndicator
 import io.element.android.libraries.ui.strings.CommonStrings
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -448,13 +451,18 @@ private fun LazyListScope.roomListResults(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Avatar(
-                avatarData = result.avatarData.copy(size = AvatarSize.SearchRoomListItem),
-                avatarType = AvatarType.Room(
-                    heroes = result.heroes.map { it.copy(size = AvatarSize.SearchRoomListItem) }.toImmutableList(),
-                    isTombstoned = result.isTombstoned,
-                ),
-            )
+            Box(contentAlignment = Alignment.BottomEnd) {
+                Avatar(
+                    avatarData = result.avatarData.copy(size = AvatarSize.SearchRoomListItem),
+                    avatarType = AvatarType.Room(
+                        heroes = result.heroes.map { it.copy(size = AvatarSize.SearchRoomListItem) }.toImmutableList(),
+                        isTombstoned = result.isTombstoned,
+                    ),
+                )
+                if (result.isDm && (result.presence == UserPresence.Online || result.presence == UserPresence.Away)) {
+                    PresenceIndicator(result.presence)
+                }
+            }
 
             Column(
                 verticalArrangement = Arrangement.spacedBy(2.dp),

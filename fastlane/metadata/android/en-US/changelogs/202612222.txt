@@ -1,0 +1,5 @@
+SyncMe 1.5.7 (build 289)
+• Real-time stationary user-list presence updates across Home, People, Search, and Start Chat
+• Lifecycle-aware presence subscriptions releasing stashed screens and revalidating on return
+• Activity-adaptive priority polling isolated from background group samples plus DM activity nudges
+• Multi-instance Activity foreground tracking and jitter-free offline last-seen caching

@@ -31,11 +31,15 @@ import io.element.android.libraries.designsystem.components.async.AsyncLoading
 import io.element.android.libraries.designsystem.theme.components.HorizontalDivider
 import io.element.android.libraries.designsystem.theme.components.SearchBar
 import io.element.android.libraries.designsystem.theme.components.SearchBarResultState
+import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.user.MatrixUser
+import io.element.android.libraries.matrix.api.user.UserPresence
 import io.element.android.libraries.matrix.ui.components.SelectedUsersRowList
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.libraries.usersearch.api.UserSearchResult
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableMap
+import kotlinx.collections.immutable.persistentMapOf
 
 @Composable
 fun SearchUserBar(
@@ -50,6 +54,7 @@ fun SearchUserBar(
     onUserDeselect: (MatrixUser) -> Unit,
     modifier: Modifier = Modifier,
     showBackButton: Boolean = true,
+    presenceStates: ImmutableMap<UserId, UserPresence> = persistentMapOf(),
     placeHolderTitle: String = stringResource(CommonStrings.common_search_for_someone),
 ) {
     val columnState = rememberLazyListState()
@@ -104,6 +109,7 @@ fun SearchUserBar(
                             modifier = Modifier.fillMaxWidth(),
                             searchResult = searchResult,
                             isUserSelected = selectedUsers.contains(searchResult.matrixUser),
+                            presence = presenceStates[searchResult.matrixUser.userId] ?: UserPresence.Unknown,
                             onCheckedChange = { checked ->
                                 if (checked) {
                                     onUserSelect(searchResult.matrixUser)
@@ -121,6 +127,7 @@ fun SearchUserBar(
                         SearchSingleUserResultItem(
                             modifier = Modifier.fillMaxWidth(),
                             searchResult = searchResult,
+                            presence = presenceStates[searchResult.matrixUser.userId] ?: UserPresence.Unknown,
                             onClick = { onUserSelect(searchResult.matrixUser) }
                         )
                         if (index < users.lastIndex) {

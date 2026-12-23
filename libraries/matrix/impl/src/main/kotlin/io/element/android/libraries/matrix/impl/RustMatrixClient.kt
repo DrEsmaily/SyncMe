@@ -248,6 +248,8 @@ class RustMatrixClient(
         userIds: Set<UserId>,
         priority: io.element.android.libraries.matrix.api.user.PresencePriority,
     ) = presenceService.release(userIds, priority)
+    override fun refreshPresence(userIds: Set<UserId>, minAgeMillis: Long) =
+        presenceService.refreshIfStale(userIds, minAgeMillis)
 
     override val roomMembershipObserver = RoomMembershipObserver()
 

@@ -27,6 +27,7 @@ import io.element.android.libraries.designsystem.components.avatar.AvatarSize
 import io.element.android.libraries.designsystem.preview.ElementThemedPreview
 import io.element.android.libraries.designsystem.theme.components.Checkbox
 import io.element.android.libraries.designsystem.theme.components.HorizontalDivider
+import io.element.android.libraries.matrix.api.user.UserPresence
 import io.element.android.libraries.matrix.ui.model.getAvatarData
 
 @Composable
@@ -54,6 +55,7 @@ fun CheckableUserRow(
                     name = AnnotatedString(data.name),
                     subtext = data.subtext,
                     enabled = enabled,
+                    presence = data.presence,
                 )
             }
             is CheckableUserRowData.Unresolved -> {
@@ -80,6 +82,7 @@ sealed interface CheckableUserRowData {
         val avatarData: AvatarData,
         val name: String,
         val subtext: String?,
+        val presence: UserPresence = UserPresence.Unknown,
     ) : CheckableUserRowData
 
     data class Unresolved(

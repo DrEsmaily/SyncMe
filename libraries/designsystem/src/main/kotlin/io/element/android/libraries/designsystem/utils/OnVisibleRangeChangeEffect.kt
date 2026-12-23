@@ -15,17 +15,17 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 
 @Composable
 fun OnVisibleRangeChangeEffect(lazyListState: LazyListState, onChange: (IntRange) -> Unit) {
     val onChangeUpdated by rememberUpdatedState(onChange)
     LaunchedEffect(lazyListState) {
         snapshotFlow { lazyListState.layoutInfo.visibleItemsInfo }
-            .map { visibleItemsInfo ->
-                val firstItemIndex = visibleItemsInfo.firstOrNull()?.index ?: 0
-                val size = visibleItemsInfo.size
-                firstItemIndex until firstItemIndex + size
+            .mapNotNull { visibleItemsInfo ->
+                val first = visibleItemsInfo.firstOrNull()?.index ?: return@mapNotNull null
+                val last = visibleItemsInfo.lastOrNull()?.index ?: return@mapNotNull null
+                first..last
             }
             .distinctUntilChanged()
             .collectLatest { visibleRange ->

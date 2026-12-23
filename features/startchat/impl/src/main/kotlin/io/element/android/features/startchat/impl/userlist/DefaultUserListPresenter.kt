@@ -26,10 +26,13 @@ import io.element.android.libraries.di.SessionScope
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.matrix.api.room.recent.RecentDirectRoom
 import io.element.android.libraries.matrix.api.room.recent.getRecentDirectRooms
+import io.element.android.libraries.matrix.api.user.PresencePriority
+import io.element.android.libraries.matrix.ui.presence.observePresence
 import io.element.android.libraries.usersearch.api.UserRepository
 import io.element.android.libraries.usersearch.api.UserSearchResult
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.take
@@ -85,6 +88,19 @@ class DefaultUserListPresenter(
             }.launchIn(this)
         }
 
+        val trackedUsers = buildSet {
+            recentDirectRooms.forEach { add(it.matrixUser.userId) }
+            (searchResults as? SearchBarResultState.Results)?.results.orEmpty()
+                .filterNot { it.isUnresolved }
+                .take(24)
+                .forEach { add(it.matrixUser.userId) }
+        }
+        val presenceStates = matrixClient.observePresence(
+            users = trackedUsers,
+            priority = PresencePriority.MEDIUM,
+            maxTracked = 32,
+        )
+
         fun handleEvent(event: UserListEvent) {
             when (event) {
                 is UserListEvent.OnSearchActiveChanged -> isSearchActive = event.active
@@ -101,6 +117,7 @@ class DefaultUserListPresenter(
             showSearchLoader = showSearchLoader,
             selectionMode = args.selectionMode,
             recentDirectRooms = recentDirectRooms.toImmutableList(),
+            presenceStates = presenceStates.toImmutableMap(),
             eventSink = ::handleEvent,
         )
     }

@@ -3,6 +3,15 @@
 All notable changes to **SyncMe for Android** are documented in this file.
 Official signed ARM64 packages and exact build-source archives are published on [GitHub Releases](https://github.com/DrEsmaily/SyncMe/releases).
 
+## [1.5.7] - Build 289 (2026-12-22)
+
+### Fixed
+- **Stationary user-list presence updates across Home, People, Search, and Start Chat:** Make `observePresence` lifecycle-aware inside Appyx `Node.launchMolecule` hosts so stashed screens release stale registrations immediately and revalidate visible users as soon as the screen returns, without requiring a scroll gesture.
+- **Visible-range tracking & DM activity nudges:** Ignore empty transient `LazyListState` layout frames in `OnVisibleRangeChangeEffect`, pad and clamp `RoomListPresenter` visible ranges across banners and filter switches, fall back to `inviter.userId` for DM invites without heroes, track initial visible rows in `RoomMemberListPresenter` (joined and invited), and call `MatrixClient.refreshPresence` when Sliding Sync reports new activity in a visible DM whose peer is not currently `Online`.
+- **Activity-adaptive priority polling & jitter-free caching:** Decouple `MEDIUM` polling intervals from `LOW` background group-member samples, tighten active foreground cadence (`HIGH` 6 s, `MEDIUM` 8/12/20 s, `LOW` 90 s) while relaxing intervals by 2.5× after 3 minutes of inactivity and waking immediately on renewed user interaction, generalize immediate fetch to any priority upgrade, and coalesce `UserPresence.Offline` timestamp jitter below 30 seconds to avoid unnecessary list recompositions.
+- **Activity recreation foreground race:** Track started `Activity` instances in `SyncMeAppVisibility` so overlapping `NewActivity.onStart()` → `OldActivity.onStop()` transitions never flip foreground state to `false` while an `Activity` remains visible.
+- **Consistent presence indicators:** Wire `observePresence` into `RoomListSearchPresenter`, `GlobalSearchPresenter`/`GlobalSearchView`, `DefaultUserListPresenter`, `StartChatView`, `UserListView`, and `CheckableUserRowData.Resolved`.
+
 ## [1.5.6] - Build 288 (2026-12-15)
 
 ### Changed

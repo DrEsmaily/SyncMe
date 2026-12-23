@@ -47,6 +47,7 @@ import io.element.android.libraries.designsystem.theme.components.TopAppBar
 import io.element.android.libraries.designsystem.utils.lazyColumnContentPadding
 import io.element.android.libraries.designsystem.utils.scaffoldScrollableContentInsets
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.user.UserPresence
 import io.element.android.libraries.matrix.ui.components.CreateDmConfirmationBottomSheet
 import io.element.android.libraries.matrix.ui.components.MatrixUserRow
 import io.element.android.libraries.ui.strings.CommonStrings
@@ -203,6 +204,7 @@ private fun CreateRoomActionButtonsList(
                             }
                         ),
                         matrixUser = recentDirectRoom.matrixUser,
+                        presence = state.userListState.presenceStates[recentDirectRoom.matrixUser.userId] ?: UserPresence.Unknown,
                     )
                 }
             }

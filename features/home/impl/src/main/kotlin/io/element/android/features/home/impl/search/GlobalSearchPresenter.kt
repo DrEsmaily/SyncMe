@@ -50,8 +50,12 @@ import io.element.android.libraries.matrix.api.timeline.item.event.StickerMessag
 import io.element.android.libraries.matrix.api.timeline.item.event.VideoMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.VoiceMessageType
 import io.element.android.libraries.matrix.api.timeline.item.event.isMediaContent
+import io.element.android.libraries.matrix.api.core.UserId
+import io.element.android.libraries.matrix.api.user.PresencePriority
+import io.element.android.libraries.matrix.api.user.UserPresence
 import io.element.android.libraries.matrix.ui.components.AttachmentThumbnailType
 import io.element.android.libraries.matrix.ui.messages.toPlainText
+import io.element.android.libraries.matrix.ui.presence.observePresence
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -88,6 +92,7 @@ class GlobalSearchPresenter(
         val roomListSearchDataSource = remember { roomListSearchDataSourceFactory.create(coroutineScope = coroutineScope) }
         val queryState = rememberTextFieldState()
         var isSearchActive by remember { mutableStateOf(false) }
+        var visibleRoomsRange by remember { mutableStateOf(0..20) }
         var searchResults: AsyncData<GlobalSearchResults> by remember { mutableStateOf(AsyncData.Uninitialized) }
         var currentTarget: GlobalSearchTarget by remember { mutableStateOf(GlobalSearchTarget.ROOMS) }
         val currentMessageSearch: MessageSearch = remember { messageSearchService.createMessageSearch(scope = coroutineScope) }
@@ -214,10 +219,13 @@ class GlobalSearchPresenter(
                 }
                 is GlobalSearchEvent.UpdateVisibleRange -> {
                     when (currentTarget) {
-                        GlobalSearchTarget.ROOMS -> coroutineScope.launch {
-                            // TODO Maybe this is not needed? We're not displaying the latest event or timestamp info so maybe we dont need to subscribe
-                            //  to the room info for each room in the search results.
-                            roomListSearchDataSource.updateVisibleRange(event.range)
+                        GlobalSearchTarget.ROOMS -> {
+                            visibleRoomsRange = event.range
+                            coroutineScope.launch {
+                                // TODO Maybe this is not needed? We're not displaying the latest event or timestamp info so maybe we dont need to subscribe
+                                //  to the room info for each room in the search results.
+                                roomListSearchDataSource.updateVisibleRange(event.range)
+                            }
                         }
                         GlobalSearchTarget.MESSAGES -> coroutineScope.launch {
                             val currentCount = (searchResults.dataOrNull() as? GlobalSearchResults.MessageSearchResults)?.results?.size ?: 0
@@ -269,12 +277,51 @@ class GlobalSearchPresenter(
             }
         }
 
+        val rawRoomResults = (searchResults.dataOrNull() as? GlobalSearchResults.RoomListResults)?.results.orEmpty()
+        val effectiveRoomsRange = when {
+            rawRoomResults.isEmpty() -> IntRange.EMPTY
+            visibleRoomsRange.isEmpty() || visibleRoomsRange.first > rawRoomResults.lastIndex -> {
+                0..minOf(20, rawRoomResults.lastIndex)
+            }
+            else -> {
+                (visibleRoomsRange.first - 2).coerceAtLeast(0)..minOf(visibleRoomsRange.last + 4, rawRoomResults.lastIndex)
+            }
+        }
+        val dmPeerIds = if (isSearchActive && currentTarget == GlobalSearchTarget.ROOMS) {
+            rawRoomResults
+                .filterIndexed { index, summary -> index in effectiveRoomsRange && summary.isDm }
+                .mapNotNull { it.dmUserId?.let(::UserId) }
+                .toSet()
+        } else {
+            emptySet()
+        }
+        val presenceStates = matrixClient.observePresence(
+            users = dmPeerIds,
+            priority = PresencePriority.MEDIUM,
+            maxTracked = 32,
+        )
+        val resultsWithPresence = when (val current = searchResults) {
+            is AsyncData.Success -> when (val data = current.data) {
+                is GlobalSearchResults.RoomListResults -> AsyncData.Success(
+                    data.copy(
+                        results = data.results.map { summary ->
+                            summary.copy(
+                                presence = presenceStates[summary.dmUserId?.let(::UserId)] ?: UserPresence.Unknown,
+                            )
+                        }.toImmutableList(),
+                    ),
+                )
+                else -> current
+            }
+            else -> current
+        }
+
         return GlobalSearchState(
             isEnabled = isEnabled,
             isSearchActive = isSearchActive,
             queryState = queryState,
             currentTarget = currentTarget,
-            results = searchResults,
+            results = resultsWithPresence,
             history = searchHistory,
             eventSink = ::handleEvent,
         )
