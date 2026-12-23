@@ -59,11 +59,15 @@ internal class RustPresenceService(
     userInteractionNanos: StateFlow<Long> = MutableStateFlow(System.nanoTime()),
     sharePresence: Flow<Boolean> = MutableStateFlow(true),
     private val refreshIntervalMillis: ((Int) -> Long)? = null,
-    private val tierIntervalMillis: (PresencePriority, Int) -> Long = { priority, total ->
+    private val tierIntervalMillis: (PresencePriority, Int) -> Long = { priority, activeVisibleCount ->
         when (priority) {
-            PresencePriority.HIGH -> 12_000L
-            PresencePriority.MEDIUM -> if (total <= 16) 25_000L else 40_000L
-            PresencePriority.LOW -> 150_000L
+            PresencePriority.HIGH -> 6_000L
+            PresencePriority.MEDIUM -> when {
+                activeVisibleCount <= 10 -> 8_000L
+                activeVisibleCount <= 24 -> 12_000L
+                else -> 20_000L
+            }
+            PresencePriority.LOW -> 90_000L
         }
     },
     private val inactivityTimeoutMillis: Long = 180_000L,
@@ -120,8 +124,20 @@ internal class RustPresenceService(
     private val cooldownUntilNanos = AtomicLong(0)
     private val mutableStates = MutableStateFlow<Map<UserId, UserPresence>>(emptyMap())
     val states: StateFlow<Map<UserId, UserPresence>> = mutableStates
+    private val isUserActive: StateFlow<Boolean>
 
     init {
+        isUserActive = channelFlow {
+            userInteractionNanos.collectLatest { lastNanos ->
+                send(true)
+                if (inactivityTimeoutMillis in 1 until Long.MAX_VALUE) {
+                    val elapsedMs = TimeUnit.NANOSECONDS.toMillis((nanoClock() - lastNanos).coerceAtLeast(0L))
+                    delay((inactivityTimeoutMillis - elapsedMs).coerceAtLeast(0L))
+                    send(false)
+                }
+            }
+        }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, true)
+
         // Bound HTTP concurrency, serving HIGH priority (active DM/profile) ahead of LOW group samples.
         repeat(4) {
             scope.launch {
@@ -141,7 +157,22 @@ internal class RustPresenceService(
                         val content = request(user, epoch) ?: continue
                         synchronized(registrations) {
                             if (isCurrent(user, epoch)) {
-                                mutableStates.value += user to presenceFromJson(content, System.currentTimeMillis())
+                                val parsed = presenceFromJson(content, System.currentTimeMillis())
+                                val previous = mutableStates.value[user]
+                                val parsedLastSeen = (parsed as? UserPresence.Offline)?.lastSeenAt
+                                val previousLastSeen = (previous as? UserPresence.Offline)?.lastSeenAt
+                                val stabilized = if (
+                                    parsedLastSeen != null &&
+                                    previousLastSeen != null &&
+                                    kotlin.math.abs(parsedLastSeen - previousLastSeen) < 30_000L
+                                ) {
+                                    previous
+                                } else {
+                                    parsed
+                                }
+                                if (previous != stabilized) {
+                                    mutableStates.value += user to stabilized
+                                }
                                 val now = nanoClock()
                                 observedAtNanos[user] = now
                                 lastAttemptAtNanos[user] = now
@@ -187,16 +218,20 @@ internal class RustPresenceService(
             .distinctUntilChanged()
             .stateIn(scope, SharingStarted.Eagerly, true)
 
-        val isUserActive = channelFlow {
-            userInteractionNanos.collectLatest { lastNanos ->
-                send(true)
-                if (inactivityTimeoutMillis in 1 until Long.MAX_VALUE) {
-                    val elapsedMs = TimeUnit.NANOSECONDS.toMillis((nanoClock() - lastNanos).coerceAtLeast(0L))
-                    delay((inactivityTimeoutMillis - elapsedMs).coerceAtLeast(0L))
-                    send(false)
+        scope.launch {
+            var wasActive = isUserActive.value
+            isUserActive.collect { active ->
+                if (active && !wasActive) {
+                    synchronized(registrations) {
+                        if (running) {
+                            lastAttemptAtNanos.clear()
+                            schedulerWakeup.trySend(Unit)
+                        }
+                    }
                 }
+                wasActive = active
             }
-        }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, true)
+        }
 
         scope.launch {
             combine(stableVisibility, syncState, sharePresenceState, isUserActive) { foreground, sync, share, active ->
@@ -288,12 +323,28 @@ internal class RustPresenceService(
         return PresencePriority.entries.firstOrNull { (tiers[it] ?: 0) > 0 }
     }
 
+    private fun activeVisibleRegistrationCountLocked(): Int {
+        var count = 0
+        for (user in registrations.keys) {
+            val priority = effectivePriorityLocked(user)
+            if (priority == PresencePriority.HIGH || priority == PresencePriority.MEDIUM) {
+                count++
+            }
+        }
+        return count
+    }
+
     private fun effectiveIntervalMillisLocked(user: UserId, priority: PresencePriority): Long {
         val baseMillis = refreshIntervalMillis?.invoke(registrations.size)
-            ?: tierIntervalMillis(priority, registrations.size)
-        if (!jitterEnabled || refreshIntervalMillis != null) return baseMillis
+            ?: tierIntervalMillis(priority, activeVisibleRegistrationCountLocked())
+        val adaptiveMillis = if (refreshIntervalMillis == null && !isUserActive.value) {
+            (baseMillis * 5L) / 2L
+        } else {
+            baseMillis
+        }
+        if (!jitterEnabled || refreshIntervalMillis != null) return adaptiveMillis
         val bucket = (user.value.hashCode() and 0xFF) / 255.0
-        return (baseMillis * (0.92 + bucket * 0.16)).toLong().coerceAtLeast(1_000L)
+        return (adaptiveMillis * (0.92 + bucket * 0.16)).toLong().coerceAtLeast(1_000L)
     }
 
     private fun scheduleDueSnapshotsLocked(): Long {
@@ -341,17 +392,39 @@ internal class RustPresenceService(
                     shouldWakeScheduler = true
                 }
                 if (running) {
-                    val upgradedToHigh = currentPriority == PresencePriority.HIGH && previousPriority != PresencePriority.HIGH
+                    val upgradedPriority = previousPriority != null && currentPriority.ordinal < previousPriority.ordinal
                     val lastObserved = observedAtNanos[user]
                     val needsImmediateFetch = previousPriority == null ||
                         lastObserved == null ||
-                        (upgradedToHigh && now - lastObserved >= TimeUnit.MILLISECONDS.toNanos(3_000L))
+                        (upgradedPriority && now - lastObserved >= TimeUnit.MILLISECONDS.toNanos(3_000L))
                     if (needsImmediateFetch) {
                         enqueueLocked(user, currentPriority)
                     }
                 }
             }
             if (running && shouldWakeScheduler) {
+                schedulerWakeup.trySend(Unit)
+            }
+        }
+    }
+
+    /** Revalidate currently tracked users whose snapshot or last attempt is older than [minAgeMillis]. */
+    fun refreshIfStale(users: Set<UserId>, minAgeMillis: Long = 2_000L) {
+        if (users.isEmpty()) return
+        val minAgeNanos = TimeUnit.MILLISECONDS.toNanos(minAgeMillis.coerceAtLeast(0L))
+        synchronized(registrations) {
+            if (!running) return
+            val now = nanoClock()
+            var woke = false
+            for (user in users) {
+                val priority = effectivePriorityLocked(user) ?: continue
+                val lastRef = lastAttemptAtNanos[user] ?: observedAtNanos[user]
+                if (lastRef == null || now - lastRef >= minAgeNanos) {
+                    enqueueLocked(user, priority)
+                    woke = true
+                }
+            }
+            if (woke) {
                 schedulerWakeup.trySend(Unit)
             }
         }

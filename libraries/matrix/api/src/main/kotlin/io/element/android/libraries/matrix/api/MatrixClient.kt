@@ -102,6 +102,9 @@ interface MatrixClient : ClientUrlContentFetcher {
     fun releasePresence(userIds: Set<UserId>, priority: io.element.android.libraries.matrix.api.user.PresencePriority) =
         releasePresence(userIds)
 
+    /** Request an immediate presence revalidation for tracked users whose snapshot is older than [minAgeMillis]. */
+    fun refreshPresence(userIds: Set<UserId>, minAgeMillis: Long = 2_000L) = Unit
+
     /** Handles verifying this session against the user's other devices or their recovery key. */
     val sessionVerificationService: SessionVerificationService
 

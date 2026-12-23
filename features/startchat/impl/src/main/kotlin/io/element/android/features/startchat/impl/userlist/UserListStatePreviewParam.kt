@@ -12,11 +12,15 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
 import io.element.android.libraries.designsystem.theme.components.SearchBarResultState
 import io.element.android.libraries.matrix.api.core.RoomId
+import io.element.android.libraries.matrix.api.core.UserId
 import io.element.android.libraries.matrix.api.room.recent.RecentDirectRoom
 import io.element.android.libraries.matrix.api.user.MatrixUser
+import io.element.android.libraries.matrix.api.user.UserPresence
 import io.element.android.libraries.matrix.ui.components.aMatrixUserList
 import io.element.android.libraries.usersearch.api.UserSearchResult
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableMap
+import kotlinx.collections.immutable.persistentMapOf
 import kotlinx.collections.immutable.toImmutableList
 
 open class UserListStatePreviewParam : PreviewParameterProvider<UserListState> {
@@ -68,6 +72,7 @@ fun aUserListState(
     showSearchLoader: Boolean = false,
     selectionMode: SelectionMode = SelectionMode.Single,
     recentDirectRooms: List<RecentDirectRoom> = emptyList(),
+    presenceStates: ImmutableMap<UserId, UserPresence> = persistentMapOf(),
     eventSink: (UserListEvent) -> Unit = {},
 ) = UserListState(
     searchQuery = TextFieldState(initialText = searchQuery),
@@ -77,6 +82,7 @@ fun aUserListState(
     showSearchLoader = showSearchLoader,
     selectionMode = selectionMode,
     recentDirectRooms = recentDirectRooms.toImmutableList(),
+    presenceStates = presenceStates,
     eventSink = eventSink
 )
 

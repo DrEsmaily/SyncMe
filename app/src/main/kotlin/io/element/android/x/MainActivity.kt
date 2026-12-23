@@ -243,12 +243,12 @@ class MainActivity : NodeActivity() {
 
     override fun onStart() {
         super.onStart()
-        SyncMeAppVisibility.setForeground(true)
+        SyncMeAppVisibility.onActivityStarted(this)
         StartupTrace.mark("presence_app_foreground")
     }
 
     override fun onStop() {
-        SyncMeAppVisibility.setForeground(false)
+        SyncMeAppVisibility.onActivityStopped(this)
         StartupTrace.mark("presence_app_background")
         StartupTrace.mark("activity_onStop")
         super.onStop()

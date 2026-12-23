@@ -67,17 +67,13 @@ class RoomMemberListPresenter(
         val membersState by room.membersStateFlow.collectAsState()
         val roomInfo by room.roomInfoFlow.collectAsState()
         val joinedUsers = membersState.joinedRoomMembers().map { it.userId }.toSet()
+        val trackableMemberIds = remember(membersState) {
+            membersState.roomMembers().orEmpty()
+                .filter { it.membership == RoomMembershipState.JOIN || it.membership == RoomMembershipState.INVITE }
+                .map { it.userId }
+                .toSet()
+        }
         var visibleUsers by remember { mutableStateOf(emptySet<UserId>()) }
-        val presenceStates = matrixClient.observePresence(
-            users = joinedUsers,
-            priority = io.element.android.libraries.matrix.api.user.PresencePriority.LOW,
-            maxTracked = 48,
-        )
-        matrixClient.observePresence(
-            users = visibleUsers.filter { it in joinedUsers }.toSet(),
-            priority = io.element.android.libraries.matrix.api.user.PresencePriority.MEDIUM,
-            maxTracked = 64,
-        )
         val canInvite by room.permissionsAsState(false) { perms -> perms.canOwnUserInvite() }
         val roomModerationState = roomMembersModerationPresenter.present()
 
@@ -93,6 +89,28 @@ class RoomMemberListPresenter(
         var roomMembers: AsyncData<RoomMembers> by remember { mutableStateOf(AsyncData.Loading()) }
         var filteredRoomMembers: AsyncData<RoomMembers> by remember { mutableStateOf(AsyncData.Loading()) }
         val activeCallParticipants = roomInfo.activeRoomCallParticipants
+
+        val initialVisibleUsers = filteredRoomMembers.dataOrNull()?.let { displayed ->
+            (displayed.invited + displayed.joined)
+                .take(16)
+                .map { it.roomMember.userId }
+                .toSet()
+        }.orEmpty()
+        val effectiveVisibleUsers = if (visibleUsers.isEmpty()) {
+            initialVisibleUsers
+        } else {
+            visibleUsers.filter { it in trackableMemberIds }.toSet()
+        }
+        val presenceStates = matrixClient.observePresence(
+            users = joinedUsers,
+            priority = io.element.android.libraries.matrix.api.user.PresencePriority.LOW,
+            maxTracked = 48,
+        )
+        matrixClient.observePresence(
+            users = effectiveVisibleUsers,
+            priority = io.element.android.libraries.matrix.api.user.PresencePriority.MEDIUM,
+            maxTracked = 64,
+        )
 
         val comparator = remember(activeCallParticipants) {
             roomMemberListComparator(activeCallParticipants)
@@ -159,13 +177,18 @@ class RoomMemberListPresenter(
             }
         }
 
+        fun RoomMembers.withPresence(): RoomMembers = copy(
+            invited = invited.map { member ->
+                member.copy(presence = presenceStates[member.roomMember.userId] ?: UserPresence.Unknown)
+            }.toImmutableList(),
+            joined = joined.map { member ->
+                member.copy(presence = presenceStates[member.roomMember.userId] ?: UserPresence.Unknown)
+            }.toImmutableList(),
+        )
+
         val state = RoomMemberListState(
-            roomMembers = roomMembers,
-            filteredRoomMembers = filteredRoomMembers.map { members ->
-                members.copy(joined = members.joined.map { member ->
-                    member.copy(presence = presenceStates[member.roomMember.userId] ?: UserPresence.Unknown)
-                }.toImmutableList())
-            },
+            roomMembers = roomMembers.map { it.withPresence() },
+            filteredRoomMembers = filteredRoomMembers.map { it.withPresence() },
             searchQuery = searchQuery,
             canInvite = canInvite,
             moderationState = roomModerationState,

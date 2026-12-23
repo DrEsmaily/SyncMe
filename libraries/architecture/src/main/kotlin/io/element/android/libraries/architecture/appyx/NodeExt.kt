@@ -13,6 +13,8 @@ package io.element.android.libraries.architecture.appyx
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.InternalComposeApi
 import androidx.compose.runtime.currentComposer
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import app.cash.molecule.AndroidUiDispatcher
@@ -22,11 +24,20 @@ import com.bumble.appyx.core.node.Node
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 
+/**
+ * Lifecycle owner of the hosting Appyx [Node] when a presenter runs inside [Node.launchMolecule].
+ * Remains `null` in headless unit tests where no molecule lifecycle owner is provided.
+ */
+val LocalMoleculeLifecycleOwner = staticCompositionLocalOf<LifecycleOwner?> { null }
+
 fun <State> Node.launchMolecule(body: @Composable () -> State): StateFlow<State> {
     val scope = CoroutineScope(lifecycleScope.coroutineContext + AndroidUiDispatcher.Main)
     return scope.launchMolecule(mode = RecompositionMode.ContextClock) {
         currentComposer.startProviders(
-            values = arrayOf(LocalLifecycleOwner provides this),
+            values = arrayOf(
+                LocalLifecycleOwner provides this,
+                LocalMoleculeLifecycleOwner provides this,
+            ),
         )
         val state = body()
         currentComposer.endProviders()

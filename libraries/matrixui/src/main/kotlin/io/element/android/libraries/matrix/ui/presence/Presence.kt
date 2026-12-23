@@ -25,7 +25,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import io.element.android.compound.theme.ElementTheme
+import io.element.android.libraries.architecture.appyx.LocalMoleculeLifecycleOwner
 import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.preview.PreviewsDayNight
 import io.element.android.libraries.designsystem.theme.components.Text
@@ -42,7 +44,7 @@ import kotlinx.coroutines.delay
 
 /**
  * Bounded snapshots for visible users in caller order (without alphabetical truncation bias),
- * released on navigation; one shared session stream.
+ * released while the hosting molecule node is stashed or disposed; one shared session stream.
  */
 @Composable
 fun MatrixClient.observePresence(
@@ -52,6 +54,13 @@ fun MatrixClient.observePresence(
 ): Map<UserId, UserPresence> {
     val cap = maxTracked.coerceIn(0, 128)
     val visibleUsers = users.asSequence().take(cap).toSet()
+    val moleculeLifecycleOwner = LocalMoleculeLifecycleOwner.current
+    val isActive = if (moleculeLifecycleOwner != null) {
+        val lifecycleState by moleculeLifecycleOwner.lifecycle.currentStateFlow.collectAsState()
+        lifecycleState.isAtLeast(Lifecycle.State.STARTED)
+    } else {
+        true
+    }
     val subscription = remember(this) {
         PresenceSubscription(
             track = { tracked, tier -> trackPresence(tracked, tier) },
@@ -61,7 +70,13 @@ fun MatrixClient.observePresence(
     DisposableEffect(subscription) {
         onDispose { subscription.dispose() }
     }
-    SideEffect { subscription.update(visibleUsers, priority) }
+    SideEffect {
+        if (isActive) {
+            subscription.update(visibleUsers, priority)
+        } else {
+            subscription.dispose()
+        }
+    }
     val states by presenceStates.collectAsState()
     return states
 }

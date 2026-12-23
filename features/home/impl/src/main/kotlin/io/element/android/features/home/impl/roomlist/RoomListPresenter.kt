@@ -269,8 +269,18 @@ class RoomListPresenter(
         }
         val loadingState by roomListDataSource.loadingState.collectAsState()
         val visibleRange by roomListDataSource.visibleRange.collectAsState()
-        val presenceIds = roomSummaries.dataOrNull().orEmpty()
-            .filterIndexed { index, summary -> index in visibleRange && summary.isDm }
+        val summariesList = roomSummaries.dataOrNull().orEmpty()
+        val effectiveVisibleRange = when {
+            summariesList.isEmpty() -> IntRange.EMPTY
+            visibleRange.isEmpty() || visibleRange.first > summariesList.lastIndex -> {
+                0..minOf(20, summariesList.lastIndex)
+            }
+            else -> {
+                (visibleRange.first - 2).coerceAtLeast(0)..minOf(visibleRange.last + 4, summariesList.lastIndex)
+            }
+        }
+        val presenceIds = summariesList
+            .filterIndexed { index, summary -> index in effectiveVisibleRange && summary.isDm }
             .mapNotNull { it.dmUserId?.let(::UserId) }
             .toSet()
         val presenceStates = client.observePresence(
@@ -278,6 +288,30 @@ class RoomListPresenter(
             priority = io.element.android.libraries.matrix.api.user.PresencePriority.MEDIUM,
             maxTracked = 48,
         )
+        val previousDmActivity = remember { mutableMapOf<RoomId, Triple<Any, Long, String?>>() }
+        val latestPresenceStates by rememberUpdatedState(presenceStates)
+        LaunchedEffect(summariesList, effectiveVisibleRange) {
+            if (summariesList.isEmpty()) return@LaunchedEffect
+            val peersToRefresh = mutableSetOf<UserId>()
+            summariesList.forEachIndexed { index, summary ->
+                if (!summary.isDm) return@forEachIndexed
+                val peerId = summary.dmUserId?.let(::UserId) ?: return@forEachIndexed
+                val activitySignature = Triple(
+                    summary.latestEvent,
+                    summary.numberOfUnreadMessages + summary.numberOfUnreadNotifications + summary.numberOfUnreadMentions,
+                    summary.timestamp,
+                )
+                val previous = previousDmActivity.put(summary.roomId, activitySignature)
+                if (previous != null && previous != activitySignature && index in effectiveVisibleRange) {
+                    if (latestPresenceStates[peerId] != UserPresence.Online) {
+                        peersToRefresh.add(peerId)
+                    }
+                }
+            }
+            if (peersToRefresh.isNotEmpty()) {
+                client.refreshPresence(peersToRefresh)
+            }
+        }
 
         val showEmpty by remember {
             derivedStateOf {
@@ -306,7 +340,7 @@ class RoomListPresenter(
                     showUnreadCount = showUnreadCount,
                     fullScreenIntentPermissionsState = fullScreenIntentPermissionsPresenter.present(),
                     batteryOptimizationState = batteryOptimizationPresenter.present(),
-                    summaries = roomSummaries.dataOrNull().orEmpty().map { summary ->
+                    summaries = summariesList.map { summary ->
                         summary.copy(presence = presenceStates[summary.dmUserId?.let(::UserId)] ?: UserPresence.Unknown)
                     }.toImmutableList(),
                     showAllActivity = showAllActivity,

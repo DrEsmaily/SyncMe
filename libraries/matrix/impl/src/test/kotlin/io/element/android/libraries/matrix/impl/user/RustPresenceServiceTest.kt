@@ -19,6 +19,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.Dispatcher
@@ -452,6 +453,115 @@ class RustPresenceServiceTest : RobolectricTest() {
         assertThat(cached.states.value.size).isEqualTo(128)
         sync.value = SyncState.Offline
         eventually { cached.states.value.isEmpty() }
+    }
+
+    @Test
+    fun `low priority group registrations do not inflate medium active count`() = runBlocking {
+        val isolatedScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val mediumUser = UserId("@dm-active:example.org")
+        val observedActiveCounts = CopyOnWriteArrayList<Int>()
+        try {
+            val isolated = RustPresenceService(
+                homeserver = server.url("/").toString(),
+                sessionId = sessionUserId,
+                sessionStore = sessionStore,
+                syncState = sync,
+                visibility = visibility,
+                scope = isolatedScope,
+                publishOwnPresence = {},
+                tierIntervalMillis = { priority, activeVisibleCount ->
+                    if (priority == PresencePriority.MEDIUM) {
+                        observedActiveCounts.add(activeVisibleCount)
+                        150L
+                    } else {
+                        10_000L
+                    }
+                },
+                jitterEnabled = false,
+            )
+            val lowUsers = (0 until 30).map { UserId("@group$it:example.org") }.toSet()
+            isolated.track(lowUsers, PresencePriority.LOW)
+            isolated.track(setOf(mediumUser), PresencePriority.MEDIUM)
+            eventually { isolated.states.value[mediumUser] == UserPresence.Online && observedActiveCounts.isNotEmpty() }
+            assertThat(observedActiveCounts.all { it == 1 }).isTrue()
+        } finally {
+            isolatedScope.cancel()
+        }
+    }
+
+    @Test
+    fun `refreshIfStale immediately revalidates tracked user between scheduled polls`() = runBlocking {
+        val nudgeScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val nudgeUser = UserId("@nudge:example.org")
+        try {
+            presence.set("offline")
+            val nudgeService = RustPresenceService(
+                homeserver = server.url("/").toString(),
+                sessionId = sessionUserId,
+                sessionStore = sessionStore,
+                syncState = sync,
+                visibility = visibility,
+                scope = nudgeScope,
+                publishOwnPresence = {},
+                refreshIntervalMillis = { 30_000L },
+                jitterEnabled = false,
+            )
+            nudgeService.track(setOf(nudgeUser), PresencePriority.MEDIUM)
+            eventually { nudgeService.states.value[nudgeUser] is UserPresence.Offline }
+            presence.set("online")
+            // minAgeMillis larger than elapsed time should skip immediate fetch.
+            nudgeService.refreshIfStale(setOf(nudgeUser), minAgeMillis = 60_000L)
+            delay(150)
+            assertThat(nudgeService.states.value[nudgeUser]).isInstanceOf(UserPresence.Offline::class.java)
+            // Zero minAgeMillis triggers an immediate revalidation and flips Offline -> Online.
+            nudgeService.refreshIfStale(setOf(nudgeUser), minAgeMillis = 0L)
+            eventually { nudgeService.states.value[nudgeUser] == UserPresence.Online }
+        } finally {
+            nudgeScope.cancel()
+        }
+    }
+
+    @Test
+    fun `offline timestamp jitter below 30 seconds does not emit duplicate state updates`() = runBlocking {
+        val jitterScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val jitterServer = MockWebServer()
+        val offlineUser = UserId("@offline:example.org")
+        val responseBody = AtomicReference("""{"presence":"offline","last_active_ago":120000}""")
+        jitterServer.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return MockResponse().setBody(responseBody.get())
+            }
+        }
+        jitterServer.start()
+        try {
+            val jitterService = RustPresenceService(
+                homeserver = jitterServer.url("/").toString(),
+                sessionId = sessionUserId,
+                sessionStore = sessionStore,
+                syncState = sync,
+                visibility = visibility,
+                scope = jitterScope,
+                publishOwnPresence = {},
+                refreshIntervalMillis = { 120L },
+                jitterEnabled = false,
+            )
+            val emitted = CopyOnWriteArrayList<UserPresence?>()
+            val collector = jitterScope.launch {
+                jitterService.states.collect { state ->
+                    emitted.add(state[offlineUser])
+                }
+            }
+            jitterService.track(setOf(offlineUser), PresencePriority.MEDIUM)
+            eventually { jitterService.states.value[offlineUser] is UserPresence.Offline }
+            delay(450)
+            assertThat(emitted.filterIsInstance<UserPresence.Offline>()).hasSize(1)
+            responseBody.set("""{"presence":"online"}""")
+            eventually { jitterService.states.value[offlineUser] == UserPresence.Online }
+            collector.cancel()
+        } finally {
+            jitterScope.cancel()
+            jitterServer.shutdown()
+        }
     }
 
     private fun cachedService(maxAgeMillis: Long = 90_000) = RustPresenceService(
