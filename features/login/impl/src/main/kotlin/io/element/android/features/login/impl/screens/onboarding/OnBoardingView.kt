@@ -283,7 +283,10 @@ private fun OnBoardingButtons(
             enabled = defaultAccountProvider == null || state.submitEnabled || isLoading,
             modifier = Modifier.fillMaxWidth().testTag(TestTags.onBoardingSignIn),
         )
-        Spacer(modifier = Modifier.height(24.dp))
+        io.element.android.features.preferences.api.tls.CustomCaLoginButton(
+            modifier = Modifier.align(CenterHorizontally),
+        )
+        Spacer(modifier = Modifier.height(16.dp))
         Text(
             text = "by 0x07c4",
             color = ElementTheme.colors.textSecondary,

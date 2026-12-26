@@ -21,8 +21,10 @@ import io.element.android.libraries.designsystem.preview.ElementPreview
 import io.element.android.libraries.designsystem.theme.components.Text
 import io.element.android.tests.testutils.robolectric.RobolectricTest
 import org.junit.Test
+import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
+@Config(qualifiers = "w411dp-h915dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class AppSettingsUpdatePositionTest : RobolectricTest() {
     @Test fun `updates is the last app settings row in light theme`() = checkOrder(Theme.Light)
@@ -40,9 +42,11 @@ class AppSettingsUpdatePositionTest : RobolectricTest() {
             }
         }
         val lock = onNodeWithText("Screen lock").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val customCa = onNodeWithText("Custom Root CA").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val update = onNodeWithText("Updates").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         val following = onNodeWithText("After app settings").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        assertThat(update.top).isAtLeast(lock.bottom)
+        assertThat(customCa.top).isAtLeast(lock.bottom)
+        assertThat(update.top).isAtLeast(customCa.bottom)
         assertThat(following.top).isAtLeast(update.bottom)
         onNodeWithText("Tap to check for updates").assertIsDisplayed()
         runOnIdle { visible = false }

@@ -1,0 +1,1 @@
+Added optional, toggleable Custom Root CA support for self-hosted Matrix servers using private 10-20 year certificate authorities. Import .crt/.pem/.der files or paste PEM text from Settings or the login screen, inspect SHA-256 fingerprints, enable or disable trust instantly without restarting, and remove saved CAs with immediate connection eviction.

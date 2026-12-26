@@ -4,6 +4,7 @@
  */
 package io.element.android.features.preferences.impl.updates
 
+import io.element.android.features.preferences.impl.BuildConfig
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -67,6 +68,9 @@ internal class ResumableUpdateDownload(
             val connection = connect(currentUrl)
             var keepOpen = false
             try {
+                if (BuildConfig.SYNCME_UPDATE_METADATA_URL.isNotEmpty()) {
+                    connection.sslSocketFactory = org.rustls.platformverifier.CustomCaStore.sslSocketFactory()
+                }
                 connection.connectTimeout = 10000
                 connection.readTimeout = 15000
                 connection.instanceFollowRedirects = false

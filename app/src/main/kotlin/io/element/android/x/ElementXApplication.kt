@@ -52,6 +52,11 @@ class ElementXApplication : Application(), DependencyInjectionGraphOwner, Config
         val tlsEnabled = SyncMeDiagnosticsControl.tlsEnabled(this)
         TlsAudit.setEnabled(this, tlsEnabled)
         if (tlsEnabled) enableTlsAuditCleartextHints()
+        val customCaConfig = org.rustls.platformverifier.CustomCaStore.initialize(this)
+        TlsAudit.record(
+            "CUSTOM_CA_INITIALIZED",
+            "enabled=${customCaConfig.isEnabled} count=${customCaConfig.certificates.size}",
+        )
 
         io.element.android.features.preferences.impl.updates.SyncMeUpdater.get(this).observeForeground()
 

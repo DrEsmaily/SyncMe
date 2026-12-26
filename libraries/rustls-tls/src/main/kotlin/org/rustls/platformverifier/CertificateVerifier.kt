@@ -5,6 +5,7 @@ package org.rustls.platformverifier
 
 import android.content.Context
 import android.net.http.X509TrustManagerExtensions
+import androidx.annotation.VisibleForTesting
 import java.io.ByteArrayInputStream
 import java.security.KeyStore
 import java.security.KeyStoreException
@@ -165,8 +166,15 @@ internal object CertificateVerifier {
     }
 
     @get:Synchronized
-    private val systemTrustManager: Lazy<X509TrustManagerExtensions?> =
+    @set:Synchronized
+    private var systemTrustManager: Lazy<X509TrustManagerExtensions?> =
         makeLazyTrustManager(systemKeystore)
+
+    @VisibleForTesting
+    @Synchronized
+    internal fun resetForTesting() {
+        systemTrustManager = makeLazyTrustManager(systemKeystore)
+    }
 
     @JvmStatic
     @Synchronized
@@ -244,31 +252,47 @@ internal object CertificateVerifier {
         val verifiedChain = try {
             trustManager.checkServerTrusted(certificateChain.toTypedArray(), authMethod, serverName)
         } catch (e: CertificateException) {
-            // In test configurations we may see `checkServerTrusted` fail once vendored test
-            // certificates pass their expiry date. We try to avoid that by using a fixed
-            // verification time when calling `endEntity.checkValidity` above, however we can't
-            // fix the time for the `checkServerTrusted` call.
-            //
-            // To make diagnosing CI test failures easier we try to find the root cause of
-            // checkServerTrusted failing, returning a different `StatusCode` as appropriate.
-            if (BuildConfig.TEST) {
-                var rootCause: Throwable? = e
-                while (rootCause?.cause != null && rootCause.cause != rootCause) {
-                    rootCause = rootCause.cause
+            // Only consult user-supplied custom CA roots when opt-in custom trust is enabled
+            // and system trust rejected the chain. Expiry, EKU, and Rust SAN checks still apply.
+            val customTrustManager = CustomCaStore.currentTrustManagerExtensions()
+            if (customTrustManager != null) {
+                try {
+                    customTrustManager.checkServerTrusted(certificateChain.toTypedArray(), authMethod, serverName)
+                } catch (customError: CertificateException) {
+                    if (isExpirationCause(customError)) {
+                        return VerificationResult(StatusCode.Expired, customError.toString())
+                    }
+                    return VerificationResult(StatusCode.UnknownCert, customError.toString())
+                } catch (_: RuntimeException) {
+                    return VerificationResult(StatusCode.Unavailable, "Custom trust verifier unavailable")
                 }
-                return when (rootCause) {
-                    is CertificateExpiredException, is CertificateNotYetValidException -> VerificationResult(
-                        StatusCode.Expired,
-                        rootCause.toString(),
-                    )
+            } else {
+                // In test configurations we may see `checkServerTrusted` fail once vendored test
+                // certificates pass their expiry date. We try to avoid that by using a fixed
+                // verification time when calling `endEntity.checkValidity` above, however we can't
+                // fix the time for the `checkServerTrusted` call.
+                //
+                // To make diagnosing CI test failures easier we try to find the root cause of
+                // checkServerTrusted failing, returning a different `StatusCode` as appropriate.
+                if (BuildConfig.TEST) {
+                    var rootCause: Throwable? = e
+                    while (rootCause?.cause != null && rootCause.cause != rootCause) {
+                        rootCause = rootCause.cause
+                    }
+                    return when (rootCause) {
+                        is CertificateExpiredException, is CertificateNotYetValidException -> VerificationResult(
+                            StatusCode.Expired,
+                            rootCause.toString(),
+                        )
 
-                    else -> VerificationResult(StatusCode.UnknownCert, rootCause.toString())
+                        else -> VerificationResult(StatusCode.UnknownCert, rootCause.toString())
+                    }
                 }
+                // In non-test configurations we should have caught expiry errors earlier and
+                // can simply return an unknown cert error without digging through the exception
+                // cause chain.
+                return VerificationResult(StatusCode.UnknownCert, e.toString())
             }
-            // In non-test configurations we should have caught expiry errors earlier and
-            // can simply return an unknown cert error without digging through the exception
-            // cause chain.
-            return VerificationResult(StatusCode.UnknownCert, e.toString())
         } catch (_: RuntimeException) {
             return VerificationResult(StatusCode.Unavailable, "Android trust verifier unavailable")
         }
@@ -280,6 +304,26 @@ internal object CertificateVerifier {
         }
 
         return VerificationResult(StatusCode.Ok)
+    }
+
+    private fun isExpirationCause(throwable: Throwable): Boolean {
+        var current: Throwable? = throwable
+        val visited = HashSet<Throwable>()
+        while (current != null && visited.add(current)) {
+            when (current) {
+                is CertificateExpiredException, is CertificateNotYetValidException -> return true
+                is CertPathValidatorException -> {
+                    val reason = current.reason
+                    if (reason == CertPathValidatorException.BasicReason.EXPIRED ||
+                        reason == CertPathValidatorException.BasicReason.NOT_YET_VALID
+                    ) {
+                        return true
+                    }
+                }
+            }
+            current = current.cause
+        }
+        return false
     }
 
     private fun isStapledOcspRevoked(
