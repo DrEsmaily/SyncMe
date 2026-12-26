@@ -3,6 +3,17 @@
 All notable changes to **SyncMe for Android** are documented in this file.
 Official signed ARM64 packages and exact build-source archives are published on [GitHub Releases](https://github.com/DrEsmaily/SyncMe/releases).
 
+## [1.5.8] - Build 290 (2026-12-25)
+
+### Added
+- **Opt-in Custom Root CA support for self-hosted servers:** Import private X.509v3 Root and Intermediate CA certificates (`.crt`, `.pem`, `.cer`, `.der`, multi-CA PEM bundles, or pasted PEM text) directly inside SyncMe without installing an OS-wide Android user certificate. Long-lived private PKI lifetimes (such as 10–20 years) are fully supported while keeping system WebPKI validation, certificate expiry, `serverAuth` EKU, and Rust RFC 6125 SAN hostname verification strictly enforced.
+- **Instant enable/disable toggle & hot-reloadable TLS:** Wire the opt-in CA repository through both the vendored `rustls-platform-verifier` JNI path (Matrix Rust SDK, Sliding Sync, E2EE, media, and native RTC) and a dynamic composite `X509TrustManager`/`SSLSocketFactory` for `OkHttpClient` (and custom self-hosted updater builds). Toggling trust off or removing a CA updates trust snapshots immediately and calls `connectionPool.evictAll()` to close active keep-alive TLS sockets without restarting the app.
+- **Pre-login & Settings management UI:** Access the shared Custom Root CA manager from both **App Settings → Custom Root CA** and the **Welcome / Account Provider** login screens, with an explicit master Enable/Disable switch, preview confirmation dialog, Root/Intermediate/Expired badges, copyable `SHA-256` fingerprints, and one-tap or bulk removal.
+- **Strict CA validation & hardened local storage:** Reject private keys, malformed payloads, oversized inputs (>256 KB or >32 certificates), non-CA leaf certificates missing `BasicConstraints: CA:TRUE`, CA certificates with `KeyUsage` missing `keyCertSign`, expired/not-yet-valid certificates, weak RSA (<2048-bit) or SHA-1/MD5 signatures, and tampered self-signatures. Store DER files atomically in app-private internal storage with owner-only permissions and SHA-256 integrity checks on reload (excluded from Android backups).
+
+### Changed
+- **CI test coverage:** Run `:libraries:network:testDebugUnitTest` (including real local HTTPS `OkHttpClient` hot-reload and connection-eviction tests) alongside `:libraries:rustls-tls:testDebugUnitTest` on every pull request.
+
 ## [1.5.7] - Build 289 (2026-12-22)
 
 ### Fixed

@@ -213,6 +213,9 @@ fun ConfirmAccountProviderView(
                 null
             },
         )
+        io.element.android.features.preferences.api.tls.CustomCaLoginButton(
+            modifier = Modifier.padding(top = 8.dp),
+        )
     }
 
     // Renders the account-provider validation errors, progress and permission dialogs.

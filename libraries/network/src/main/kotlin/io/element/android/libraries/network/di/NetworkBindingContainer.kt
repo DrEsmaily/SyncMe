@@ -27,6 +27,8 @@ import java.net.Proxy
 import okhttp3.Protocol
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
+import org.rustls.platformverifier.CustomCaStore
+import java.lang.ref.WeakReference
 import java.util.concurrent.TimeUnit
 
 @BindingContainer
@@ -41,6 +43,10 @@ object NetworkBindingContainer {
         connectTimeout(30, TimeUnit.SECONDS)
         readTimeout(60, TimeUnit.SECONDS)
         writeTimeout(60, TimeUnit.SECONDS)
+        sslSocketFactory(
+            CustomCaStore.sslSocketFactory(),
+            CustomCaStore.compositeTrustManager(),
+        )
         eventListenerFactory { _ ->
             object : EventListener() {
                 override fun callStart(call: Call) {
@@ -89,7 +95,12 @@ object NetworkBindingContainer {
         }
         addInterceptor(userAgentInterceptor)
         addInterceptor(dynamicHttpLoggingInterceptor)
-    }.build()
+    }.build().also { client ->
+        val weakClient = WeakReference(client)
+        CustomCaStore.registerConnectionEvictor {
+            weakClient.get()?.connectionPool?.evictAll()
+        }
+    }
 
     @Provides
     fun providesCallFactory(okHttpClient: OkHttpClient): Call.Factory = Call.Factory { request ->

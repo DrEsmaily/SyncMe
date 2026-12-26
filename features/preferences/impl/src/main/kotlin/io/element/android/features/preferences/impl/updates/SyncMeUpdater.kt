@@ -175,6 +175,9 @@ class SyncMeUpdater private constructor(private val context: Context) {
         for (hop in 0..2) {
             val connection = URL(currentUrl).openConnection() as HttpsURLConnection
             try {
+                if (BuildConfig.SYNCME_UPDATE_METADATA_URL.isNotEmpty()) {
+                    connection.sslSocketFactory = org.rustls.platformverifier.CustomCaStore.sslSocketFactory()
+                }
                 connection.connectTimeout = 10000
                 connection.readTimeout = 15000
                 connection.instanceFollowRedirects = false

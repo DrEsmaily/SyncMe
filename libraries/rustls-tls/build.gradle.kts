@@ -15,6 +15,9 @@ android {
 }
 
 dependencies {
+    implementation(libs.androidx.annotationjvm)
+    implementation(libs.coroutines.core)
+    implementation(libs.kotlinx.collections.immutable)
     implementation(libs.timber)
     testCommonDependencies(libs)
 }

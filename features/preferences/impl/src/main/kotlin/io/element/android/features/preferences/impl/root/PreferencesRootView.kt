@@ -341,6 +341,7 @@ internal fun AppSettingsSection(
             leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Lock())),
             onClick = onOpenLockScreenSettings,
         )
+        io.element.android.features.preferences.api.tls.CustomCaSettingsItem()
         io.element.android.features.preferences.impl.updates.UpdateSettingsItem()
     }
 }

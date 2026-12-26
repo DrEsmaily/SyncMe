@@ -16,5 +16,10 @@ android {
 
 dependencies {
     implementation(projects.libraries.architecture)
+    implementation(projects.libraries.designsystem)
+    implementation(projects.libraries.uiStrings)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.kotlinx.collections.immutable)
     api(projects.libraries.matrix.api)
+    api(projects.libraries.rustlsTls)
 }

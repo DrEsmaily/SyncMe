@@ -129,4 +129,68 @@
     <string name="syncme_tags_delete_action">Delete tag</string>
     <string name="syncme_tags_delete_confirm_title">Delete this tag?</string>
     <string name="syncme_tags_delete_confirm_body">Chats will remain, only the tag will be removed.</string>
+    <string name="syncme_custom_ca_title">Custom Root CA</string>
+    <string name="syncme_custom_ca_login_action">Private server certificate (Custom CA)</string>
+    <plurals name="syncme_custom_ca_login_active">
+        <item quantity="one">Custom CA active (%1$d certificate)</item>
+        <item quantity="other">Custom CA active (%1$d certificates)</item>
+    </plurals>
+    <string name="syncme_custom_ca_subtitle_off_empty">Off · System certificates only</string>
+    <plurals name="syncme_custom_ca_subtitle_off_saved">
+        <item quantity="one">Off · %1$d saved certificate</item>
+        <item quantity="other">Off · %1$d saved certificates</item>
+    </plurals>
+    <plurals name="syncme_custom_ca_subtitle_active">
+        <item quantity="one">Active · %1$d trusted CA certificate</item>
+        <item quantity="other">Active · %1$d trusted CA certificates</item>
+    </plurals>
+    <string name="syncme_custom_ca_sheet_description">Optionally trust private Root or Intermediate CA certificates issued by your self-hosted server. Changes apply immediately without restarting the app. System WebPKI validation, expiry, EKU, and hostname checks stay enforced.</string>
+    <string name="syncme_custom_ca_toggle_title">Enable custom CA trust</string>
+    <string name="syncme_custom_ca_toggle_subtitle">Use saved CA certificates alongside Android system certificates</string>
+    <string name="syncme_custom_ca_toggle_empty_hint">Import a Root CA certificate first to enable custom trust</string>
+    <string name="syncme_custom_ca_import_file">Import file (.crt / .pem / .der)</string>
+    <string name="syncme_custom_ca_paste_pem">Paste PEM certificate</string>
+    <string name="syncme_custom_ca_paste_dialog_title">Paste PEM certificate</string>
+    <string name="syncme_custom_ca_paste_dialog_hint">Paste one or more PEM-encoded X.509 CA certificates.</string>
+    <string name="syncme_custom_ca_paste_label">PEM content</string>
+    <string name="syncme_custom_ca_validate_action">Validate</string>
+    <string name="syncme_custom_ca_preview_title">Trust CA certificate?</string>
+    <plurals name="syncme_custom_ca_preview_title_multiple">
+        <item quantity="one">Trust %1$d CA certificate?</item>
+        <item quantity="other">Trust %1$d CA certificates?</item>
+    </plurals>
+    <string name="syncme_custom_ca_preview_warning">Only trust Root CA certificates from a server you control. SyncMe will accept TLS server certificates signed by these CAs for direct app connections while custom CA trust is enabled.</string>
+    <string name="syncme_custom_ca_trust_and_save">Trust &amp; save</string>
+    <string name="syncme_custom_ca_saved_heading">Saved CA certificates</string>
+    <string name="syncme_custom_ca_empty_state">No custom CA certificates saved yet.</string>
+    <string name="syncme_custom_ca_server_requirements">Server certificates signed by a private 10–20 year Root CA must be X.509v3 with Subject Alternative Name (SAN) for your domain or IP and serverAuth Extended Key Usage.</string>
+    <string name="syncme_custom_ca_badge_root">Root CA</string>
+    <string name="syncme_custom_ca_badge_intermediate">Intermediate CA</string>
+    <string name="syncme_custom_ca_badge_expired">Expired</string>
+    <string name="syncme_custom_ca_issuer_label">Issuer: %1$s</string>
+    <string name="syncme_custom_ca_validity_label">Valid: %1$s to %2$s</string>
+    <string name="syncme_custom_ca_crypto_label">Key: %1$s · %2$s</string>
+    <string name="syncme_custom_ca_fingerprint_label">SHA-256: %1$s</string>
+    <string name="syncme_custom_ca_fingerprint_copied">SHA-256 fingerprint copied</string>
+    <string name="syncme_custom_ca_remove_action">Remove certificate</string>
+    <string name="syncme_custom_ca_remove_all_action">Remove all certificates</string>
+    <string name="syncme_custom_ca_remove_all_title">Remove all custom CA certificates?</string>
+    <string name="syncme_custom_ca_remove_all_body">Custom CA trust will be disabled immediately and active connections will be closed.</string>
+    <plurals name="syncme_custom_ca_import_duplicates">
+        <item quantity="one">%1$d certificate was already saved.</item>
+        <item quantity="other">%1$d certificates were already saved.</item>
+    </plurals>
+    <string name="syncme_custom_ca_error_title">Certificate rejected</string>
+    <string name="syncme_custom_ca_error_empty">No certificate data was provided.</string>
+    <string name="syncme_custom_ca_error_too_large">The certificate file is too large (maximum 256 KB).</string>
+    <string name="syncme_custom_ca_error_private_key">Private keys are never allowed here. Export and import only the public CA certificate.</string>
+    <string name="syncme_custom_ca_error_invalid_format">Could not read a valid X.509 certificate (.pem, .crt, .cer, or .der).</string>
+    <string name="syncme_custom_ca_error_not_ca">\"%1$s\" is not a Certificate Authority (missing X.509v3 BasicConstraints CA:TRUE).</string>
+    <string name="syncme_custom_ca_error_missing_key_cert_sign">\"%1$s\" has KeyUsage without keyCertSign and cannot sign server certificates.</string>
+    <string name="syncme_custom_ca_error_expired">\"%1$s\" has already expired.</string>
+    <string name="syncme_custom_ca_error_not_yet_valid">\"%1$s\" is not valid yet. Check the device clock and certificate dates.</string>
+    <string name="syncme_custom_ca_error_weak_crypto">\"%1$s\" uses unsupported or weak cryptography (%2$s). Use RSA 2048+ or ECDSA P-256+ with SHA-256 or stronger.</string>
+    <string name="syncme_custom_ca_error_bad_signature">Root CA \"%1$s\" failed self-signature verification and may be corrupted.</string>
+    <string name="syncme_custom_ca_error_too_many">The bundle contains too many certificates (maximum 32).</string>
+    <string name="syncme_custom_ca_error_read_failed">Unable to read the selected certificate file.</string>
 </resources>

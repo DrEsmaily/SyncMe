@@ -104,6 +104,11 @@ fun ChooseAccountProviderView(
                 Spacer(Modifier.height(32.dp))
                 // Flexible spacing to keep the submit button at the bottom
                 Spacer(modifier = Modifier.weight(1f))
+                io.element.android.features.preferences.api.tls.CustomCaLoginButton(
+                    modifier = Modifier
+                        .align(androidx.compose.ui.Alignment.CenterHorizontally)
+                        .padding(bottom = 8.dp),
+                )
                 Button(
                     text = stringResource(id = CommonStrings.action_continue),
                     showProgress = isLoading,
