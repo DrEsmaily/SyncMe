@@ -107,7 +107,41 @@ object CustomCaParser {
                 validated.add(model)
             }
         }
+        if (enforceValidityWindow) {
+            verifyMatchingIssuers(validated, validated)
+        }
         return validated.toImmutableList()
+    }
+
+    /**
+     * For every non-root certificate whose issuer subject matches at least one certificate in
+     * [candidates], require that at least one matching issuer cryptographically verifies it.
+     */
+    internal fun verifyMatchingIssuers(
+        certificates: List<CustomCaCertificate>,
+        candidates: List<CustomCaCertificate>,
+    ) {
+        for (cert in certificates) {
+            if (cert.isRootCa) continue
+            val matchingIssuers = candidates.filter { candidate ->
+                candidate.sha256Fingerprint != cert.sha256Fingerprint &&
+                    candidate.x509Certificate.subjectX500Principal == cert.x509Certificate.issuerX500Principal
+            }
+            if (matchingIssuers.isEmpty()) continue
+            var lastError: Exception? = null
+            val verified = matchingIssuers.any { issuer ->
+                try {
+                    cert.x509Certificate.verify(issuer.x509Certificate.publicKey)
+                    true
+                } catch (e: Exception) {
+                    lastError = e
+                    false
+                }
+            }
+            if (!verified) {
+                throw CustomCaImportException.InvalidIssuerSignature(cert.subjectDisplayName, lastError)
+            }
+        }
     }
 
     private fun decodeCertificates(rawBytes: ByteArray, asLatin1: String): List<X509Certificate> {

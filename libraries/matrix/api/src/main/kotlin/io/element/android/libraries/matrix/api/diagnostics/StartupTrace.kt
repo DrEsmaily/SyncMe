@@ -21,14 +21,20 @@ import java.util.concurrent.Executors
 object StartupTrace {
     @Volatile private var resetTraceFile: File? = null
     @Volatile private var rustTraceDir: File? = null
+    @Volatile private var rustResetCutoffFile: File? = null
+    @Volatile private var rustResetClearedAtMillis: Long = 0L
     fun initResetTrace(context: Context) {
         rustTraceDir = File(context.cacheDir, "logs")
         val folder = File(context.filesDir, "syncme-reset-diagnostics")
         folder.mkdirs()
         resetTraceFile = File(folder, "reset-events.txt")
+        rustResetCutoffFile = File(folder, "rust-reset-cutoff.txt")
         worker.execute {
             val file = resetTraceFile ?: return@execute
             if (file.length() > 350_000L) file.writeText("")
+            rustResetClearedAtMillis = rustResetCutoffFile?.takeIf { it.isFile }
+                ?.let { runCatching { it.readText().trim().toLong() }.getOrDefault(0L) }
+                ?: 0L
         }
     }
     fun markReset(event: String) {
@@ -134,8 +140,9 @@ object StartupTrace {
     private fun readRustResetSummary(): String {
         val dir = rustTraceDir ?: return "RUST_RESET_TRACE_NOT_INITIALIZED"
         if (!dir.isDirectory) return "RUST_RESET_TRACE_DIRECTORY_MISSING"
+        val cutoff = rustResetClearedAtMillis
         val candidates = dir.walkTopDown().maxDepth(3)
-            .filter { it.isFile && it.name.startsWith("syncme-reset-rust") }
+            .filter { it.isFile && it.name.startsWith("syncme-reset-rust") && it.lastModified() > cutoff }
             .sortedByDescending { it.lastModified() }.take(8).toList()
         val counts = linkedMapOf<String, Int>()
         var scanned = 0
@@ -209,6 +216,19 @@ object StartupTrace {
                         file.delete()
                     }
                     if (!cleared) success = false
+                }
+                resetTraceFile?.let { file ->
+                    if (file.exists() && runCatching { file.writeText("") }.isFailure) {
+                        success = false
+                    }
+                }
+                val nowCutoff = System.currentTimeMillis()
+                rustResetClearedAtMillis = nowCutoff
+                rustResetCutoffFile?.let { cutoffFile ->
+                    cutoffFile.parentFile?.mkdirs()
+                    if (runCatching { cutoffFile.writeText(nowCutoff.toString()) }.isFailure) {
+                        success = false
+                    }
                 }
                 success
             }.get()

@@ -26,6 +26,46 @@ internal fun allowedRedirectHosts(allowedApkPrefix: String = activeAllowedApkPre
     return if (prefixHost != null) DEFAULT_ALLOWED_CDN_REDIRECT_HOSTS + prefixHost else DEFAULT_ALLOWED_CDN_REDIRECT_HOSTS
 }
 
+internal fun shouldUseCustomCaForUpdaterUrl(
+    url: String,
+    customMetadataUrl: String = BuildConfig.SYNCME_UPDATE_METADATA_URL,
+    customApkPrefix: String = BuildConfig.SYNCME_UPDATE_APK_PREFIX,
+): Boolean {
+    val host = runCatching { URL(url).host.lowercase() }.getOrNull()?.takeIf { it.isNotBlank() } ?: return false
+    if (host == "api.github.com" || host in DEFAULT_ALLOWED_CDN_REDIRECT_HOSTS || host.endsWith(".githubusercontent.com")) {
+        return false
+    }
+    val customHosts = buildSet {
+        if (customMetadataUrl.isNotBlank()) {
+            runCatching { URL(customMetadataUrl).host.lowercase() }.getOrNull()?.takeIf { it.isNotBlank() }?.let(::add)
+        }
+        if (customApkPrefix.isNotBlank()) {
+            runCatching { URL(customApkPrefix).host.lowercase() }.getOrNull()?.takeIf { it.isNotBlank() }?.let(::add)
+        }
+    }
+    return host in customHosts
+}
+
+private fun applyOwnerOnlyDirPermissions(dir: File) {
+    runCatching {
+        dir.setReadable(false, false)
+        dir.setReadable(true, true)
+        dir.setWritable(false, false)
+        dir.setWritable(true, true)
+        dir.setExecutable(false, false)
+        dir.setExecutable(true, true)
+    }
+}
+
+private fun applyOwnerOnlyFilePermissions(file: File) {
+    runCatching {
+        file.setReadable(false, false)
+        file.setReadable(true, true)
+        file.setWritable(false, false)
+        file.setWritable(true, true)
+    }
+}
+
 /** App-owned recovery transfer. Partial files survive process death; only verify() can authorize installation. */
 internal class ResumableUpdateDownload(
     private val directory: File,
@@ -37,12 +77,13 @@ internal class ResumableUpdateDownload(
     fun cleanupExcept(keepSha256: String? = null) {
         if (!directory.isDirectory) return
         val keepName = keepSha256?.let { "$it.apk" }
-        directory.listFiles { f -> f.isFile && f.name.endsWith(".apk") && f.name != keepName }
+        directory.listFiles { f -> f.isFile && (f.name.endsWith(".apk") || f.name.endsWith(".tmp")) && f.name != keepName }
             ?.forEach { runCatching { it.delete() } }
     }
 
     fun seed(release: UpdateRelease, source: File, downloadedBytes: Long) {
         directory.mkdirs()
+        applyOwnerOnlyDirPermissions(directory)
         val target = file(release)
         // DownloadManager may preallocate the full file. Copy only its confirmed byte count.
         if (target.exists() || !source.exists() || downloadedBytes <= 0) return
@@ -59,6 +100,46 @@ internal class ResumableUpdateDownload(
                 output.fd.sync()
             }
         }
+        applyOwnerOnlyFilePermissions(target)
+    }
+
+    /**
+     * Stages a completed external download into owner-only (0600) internal storage before
+     * verification and installation, eliminating the API 24-29 external-storage TOCTOU window.
+     */
+    fun importCompletedDownload(release: UpdateRelease, externalSource: File): File {
+        check(directory.isDirectory || directory.mkdirs())
+        applyOwnerOnlyDirPermissions(directory)
+        val target = file(release)
+        val tmp = File(directory, "${release.sha256}.apk.tmp")
+        if (tmp.exists()) tmp.delete()
+        try {
+            externalSource.inputStream().use { input ->
+                FileOutputStream(tmp).use { output ->
+                    val buffer = ByteArray(65536)
+                    var total = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > release.size) throw IOException("Update exceeds declared size")
+                        output.write(buffer, 0, count)
+                    }
+                    if (total != release.size) throw IOException("Update size mismatch during staging")
+                    output.fd.sync()
+                }
+            }
+            applyOwnerOnlyFilePermissions(tmp)
+            if (!tmp.renameTo(target)) {
+                if (target.exists()) target.delete()
+                check(tmp.renameTo(target)) { "Failed to stage update APK into internal storage" }
+            }
+            applyOwnerOnlyFilePermissions(target)
+            return target
+        } catch (error: Exception) {
+            runCatching { tmp.delete() }
+            throw error
+        }
     }
 
     private fun openTransferConnection(initialUrl: String, offset: Long): HttpsURLConnection {
@@ -68,7 +149,7 @@ internal class ResumableUpdateDownload(
             val connection = connect(currentUrl)
             var keepOpen = false
             try {
-                if (BuildConfig.SYNCME_UPDATE_METADATA_URL.isNotEmpty()) {
+                if (shouldUseCustomCaForUpdaterUrl(currentUrl)) {
                     connection.sslSocketFactory = org.rustls.platformverifier.CustomCaStore.sslSocketFactory()
                 }
                 connection.connectTimeout = 10000

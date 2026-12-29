@@ -47,6 +47,15 @@ class DefaultOAuthUrlParserTest {
         assertThat(sut.parse(anUnknownUrl)).isNull()
     }
 
+    @Test
+    fun `test substring spoofing and empty code are rejected`() {
+        val sut = createDefaultOAuthUrlParser()
+        assertThat(sut.parse("$FAKE_REDIRECT_URL?state=abc&note=error=access_denied")).isNull()
+        assertThat(sut.parse("$FAKE_REDIRECT_URL?state=abc&mycode=123")).isNull()
+        assertThat(sut.parse("$FAKE_REDIRECT_URL?state=abc&code=")).isNull()
+        assertThat(sut.parse("$FAKE_REDIRECT_URL?state=abc#code=fragment")).isNull()
+    }
+
     private fun createDefaultOAuthUrlParser(): DefaultOAuthUrlParser {
         return DefaultOAuthUrlParser(
             oAuthRedirectUrlProvider = FakeOAuthRedirectUrlProvider(),

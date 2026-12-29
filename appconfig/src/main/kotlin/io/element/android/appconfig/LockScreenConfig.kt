@@ -30,6 +30,6 @@ object LockScreenConfig {
     /** Authentication with strong methods (fingerprint, some face/iris unlock implementations) is supported. */
     const val IS_STRONG_BIOMETRICS_ENABLED: Boolean = true
 
-    /** Authentication with weak methods (most face/iris unlock implementations) is supported. */
-    const val IS_WEAK_BIOMETRICS_ENABLED: Boolean = true
+    /** Authentication with weak methods (most face/iris unlock implementations) is disabled for CryptoObject safety. */
+    const val IS_WEAK_BIOMETRICS_ENABLED: Boolean = false
 }

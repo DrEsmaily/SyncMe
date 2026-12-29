@@ -183,6 +183,7 @@ class RoomDetailsPresenter(
             roomMemberList.count { it.membership == RoomMembershipState.JOIN }.toLong() >= roomInfo.joinedMembersCount
         val canCloseGroup = !isDm &&
             permissions.canEditRolesAndPermissions &&
+            permissions.canBan &&
             hasCompleteJoinedSnapshot &&
             myMember != null &&
             moderatableMembers.isNotEmpty() &&
@@ -194,7 +195,7 @@ class RoomDetailsPresenter(
         fun handleEvent(event: RoomDetailsEvent) {
             when (event) {
                 RoomDetailsEvent.CloseGroupForEveryone -> {
-                    if (!isDm && permissions.canEditRolesAndPermissions && !closingGroup.value) {
+                    if (!isDm && permissions.canEditRolesAndPermissions && permissions.canBan && !closingGroup.value) {
                         closingGroup.value = true
                         closeGroupError.value = null
                         client.sessionCoroutineScope.launch(dispatchers.io) {
@@ -218,10 +219,6 @@ class RoomDetailsPresenter(
                                     it.userId != room.sessionId &&
                                         it.membership in MODERATABLE_MEMBERSHIPS
                                 }
-                                if (targets.isEmpty()) {
-                                    closeGroupError.value = CloseGroupError.NoModeratableMembers
-                                    return@launch
-                                }
                                 if (targets.any { it.powerLevel >= self.powerLevel }) {
                                     closeGroupError.value = CloseGroupError.HigherOrEqualRole
                                     return@launch
@@ -237,8 +234,11 @@ class RoomDetailsPresenter(
                                 }
                                 if (failedCount == 0 && bannedCount == targets.size) {
                                     if (scope.coroutineContext[kotlinx.coroutines.Job]?.isActive == true) {
-                                        leaveRoomState.eventSink(LeaveRoomEvent.LeaveRoom(room.roomId, needsConfirmation = false))
+                                        kotlinx.coroutines.withContext(dispatchers.main) {
+                                            leaveRoomState.eventSink(LeaveRoomEvent.LeaveRoom(room.roomId, needsConfirmation = false))
+                                        }
                                     } else {
+                                        notificationCleaner.clearMessagesForRoom(client.sessionId, room.roomId)
                                         room.leave()
                                     }
                                 } else {
@@ -354,6 +354,7 @@ class RoomDetailsPresenter(
         val knockRequestsPermissions: KnockRequestPermissions = KnockRequestPermissions.DEFAULT,
         val securityAndPrivacyPermissions: SecurityAndPrivacyPermissions = SecurityAndPrivacyPermissions.DEFAULT,
         val canEditRolesAndPermissions: Boolean = false,
+        val canBan: Boolean = false,
     )
 
     @Composable
@@ -365,6 +366,7 @@ class RoomDetailsPresenter(
                 knockRequestsPermissions = perms.knockRequestPermissions(),
                 canEditRolesAndPermissions = perms.canEditRolesAndPermissions(),
                 securityAndPrivacyPermissions = perms.securityAndPrivacyPermissions(),
+                canBan = perms.canOwnUserBan(),
             )
         }
     }

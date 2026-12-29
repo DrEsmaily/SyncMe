@@ -30,16 +30,20 @@ python3 tools/release/check-repository.py
 ./gradlew \
   :tests:konsist:testDebugUnitTest \
   :libraries:rustls-tls:testDebugUnitTest \
+  :libraries:network:testDebugUnitTest \
   :libraries:dateformatter:impl:testDebugUnitTest \
   :libraries:mediaupload:impl:testDebugUnitTest \
+  :libraries:oauth:impl:testDebugUnitTest \
   :libraries:matrix:api:testDebugUnitTest \
-  :libraries:matrix:impl:testDebugUnitTest --tests "io.element.android.libraries.matrix.impl.user.*" --tests "io.element.android.libraries.matrix.impl.diagnostics.*" --tests "io.element.android.libraries.matrix.impl.RustMatrixClient*" \
+  :libraries:matrix:impl:testDebugUnitTest --tests "io.element.android.libraries.matrix.impl.user.*" --tests "io.element.android.libraries.matrix.impl.diagnostics.*" --tests "io.element.android.libraries.matrix.impl.auth.*" --tests "io.element.android.libraries.matrix.impl.RustMatrixClient*" \
   :libraries:matrixui:testDebugUnitTest --tests "io.element.android.libraries.matrix.ui.presence.*" --tests "io.element.android.libraries.matrix.ui.messages.reply.*" \
   :libraries:preferences:impl:testDebugUnitTest --tests "io.element.android.libraries.preferences.impl.store.DefaultAppPreferencesStoreTest" \
-  :features:home:impl:testDebugUnitTest --tests "io.element.android.features.home.impl.filters.*" --tests "io.element.android.features.home.impl.components.*" \
+  :features:share:impl:testDebugUnitTest \
+  :features:lockscreen:impl:testDebugUnitTest \
+  :features:home:impl:testDebugUnitTest --tests "io.element.android.features.home.impl.filters.*" --tests "io.element.android.features.home.impl.components.*" --tests "io.element.android.features.home.impl.roomlist.RoomListPresenterTest" \
   :features:preferences:impl:testDebugUnitTest --tests "io.element.android.features.preferences.impl.updates.*" \
   :features:roomdetails:impl:testDebugUnitTest --tests "io.element.android.features.roomdetails.impl.RoomDetailsPresenterTest" \
-  :features:messages:impl:testDebugUnitTest --tests "io.element.android.features.messages.impl.timeline.components.*"
+  :features:messages:impl:testDebugUnitTest --tests "io.element.android.features.messages.impl.timeline.components.*" --tests "io.element.android.features.messages.impl.attachments.AttachmentsPreviewPresenterTest"
 ```
 
 Successful checks should be linked from the PR; do not treat automated checks alone as a substitute for physical-device verification of UI, network, or upgrade flows.

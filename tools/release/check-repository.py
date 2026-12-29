@@ -66,18 +66,78 @@ else:
         errors.append(
             f"Non-monotonic versionCodeBase: {apk_version_code} is older than existing changelog {max(changelog_codes)}"
         )
+    current_changelog = changelogs_dir / f"{apk_version_code}.txt"
+    if current_changelog.is_file():
+        changelog_bytes = current_changelog.read_bytes()
+        if not changelog_bytes.strip():
+            errors.append(f"Empty fastlane changelog: {current_changelog.relative_to(ROOT)}")
+        elif len(changelog_bytes) > 500:
+            errors.append(
+                f"Fastlane changelog exceeds 500 UTF-8 bytes ({len(changelog_bytes)}): {current_changelog.relative_to(ROOT)}"
+            )
+
+
+def _heading_slugs(md_path: Path) -> set[str]:
+    slugs: set[str] = set()
+    seen: dict[str, int] = {}
+    in_fence = False
+    for line in md_path.read_text(encoding="utf-8").splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        match = re.match(r"^#{1,6}\s+(.*?)\s*#*\s*$", line)
+        if not match:
+            continue
+        raw = re.sub(r"`([^`]+)`", r"\1", match.group(1)).strip().lower()
+        slug = re.sub(r"[^\w\s-]", "", raw, flags=re.UNICODE)
+        slug = re.sub(r"\s+", "-", slug.strip())
+        if not slug:
+            continue
+        count = seen.get(slug, 0)
+        seen[slug] = count + 1
+        slugs.add(slug if count == 0 else f"{slug}-{count}")
+    return slugs
+
+
+def _strip_code_spans(text: str) -> str:
+    lines: list[str] = []
+    in_fence = False
+    for line in text.splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            in_fence = not in_fence
+            continue
+        if not in_fence:
+            lines.append(re.sub(r"`+[^`]*`+", "", line))
+    return "\n".join(lines)
+
 
 docs = [ROOT / name for name in sorted(tracked) if name.lower().endswith(".md")]
+slug_cache: dict[Path, set[str]] = {}
 local_link = re.compile(r'\]\(([^ )]+)\)|src="([^"]+)"')
 for doc in docs:
-    links = local_link.findall(doc.read_text(encoding="utf-8"))
+    links = local_link.findall(_strip_code_spans(doc.read_text(encoding="utf-8")))
     for link, image in links:
         url = urlsplit((link or image).strip("<>"))
         target = unquote(url.path)
-        if url.scheme or url.netloc or not target or target.startswith("/"):
+        fragment = unquote(url.fragment).lower()
+        if url.scheme or url.netloc or target.startswith("/"):
             continue
-        if not (doc.parent / target).exists():
-            errors.append(f"{doc.relative_to(ROOT)}: missing {target}")
+        if not target:
+            if not fragment:
+                continue
+            target_path = doc.resolve()
+        else:
+            target_path = (doc.parent / target).resolve()
+            if not target_path.exists():
+                errors.append(f"{doc.relative_to(ROOT)}: missing {target}")
+                continue
+        if fragment and target_path.is_file() and target_path.suffix.lower() == ".md":
+            if target_path not in slug_cache:
+                slug_cache[target_path] = _heading_slugs(target_path)
+            if fragment not in slug_cache[target_path]:
+                errors.append(f"{doc.relative_to(ROOT)}: missing anchor #{fragment} in {target or doc.name}")
 
 if errors:
     raise SystemExit("\n".join(errors))

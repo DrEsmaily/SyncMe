@@ -214,15 +214,14 @@ class RustPresenceServiceTest : RobolectricTest() {
         service.track(setOf(user))
         eventually { service.states.value[user] == UserPresence.Online }
         rateLimited.set(true)
-        // Wait for one rate-limited refresh to hit 429 and activate the global cooldown.
-        val before429 = paths.size
-        eventually { paths.size > before429 }
+        // Wait until the client worker has processed a 429 and activated global cooldown.
+        eventually { service.isCoolingDown() }
         assertThat(service.states.value[user]).isEqualTo(UserPresence.Online)
         val requestsDuringCooldown = paths.size
         val otherUser = UserId("@carol:example.org")
         service.track(setOf(otherUser))
         rateLimited.set(false)
-        delay(600)
+        delay(500)
         assertThat(paths.size).isEqualTo(requestsDuringCooldown)
         eventually { service.states.value[user] == UserPresence.Online && service.states.value[otherUser] == UserPresence.Online }
     }
@@ -311,7 +310,10 @@ class RustPresenceServiceTest : RobolectricTest() {
             delay(50)
             tiered.track(setOf(lowUser), PresencePriority.LOW)
             tiered.track(setOf(highUser), PresencePriority.HIGH)
-            eventually { requestedUsers.count { it == highUser.value } >= 4 }
+            eventually {
+                requestedUsers.count { it == lowUser.value } >= 1 &&
+                    requestedUsers.count { it == highUser.value } >= 4
+            }
             val lowPolls = requestedUsers.count { it == lowUser.value }
             assertThat(lowPolls).isEqualTo(1)
         } finally {

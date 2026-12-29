@@ -22,8 +22,19 @@ import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import io.element.android.features.call.impl.BuildConfig
+import java.net.URI
 import kotlinx.coroutines.flow.MutableSharedFlow
+import org.json.JSONObject
 import timber.log.Timber
+
+internal fun extractHttpsOrigin(url: String?): String? {
+    if (url.isNullOrBlank()) return null
+    val uri = runCatching { URI(url) }.getOrNull() ?: return null
+    if (!uri.scheme.equals("https", ignoreCase = true)) return null
+    val host = uri.host?.lowercase()?.takeIf { it.isNotBlank() } ?: return null
+    val portSuffix = if (uri.port != -1 && uri.port != 443) ":${uri.port}" else ""
+    return "https://$host$portSuffix"
+}
 
 class WebViewWidgetMessageInterceptor(
     private val webView: WebView,
@@ -35,19 +46,59 @@ class WebViewWidgetMessageInterceptor(
         // 'listenerName' so they can both receive the data from the WebView when
         // `${LISTENER_NAME}.postMessage(...)` is called
         const val LISTENER_NAME = "elementX"
+        private const val ALLOWED_ASSET_PREFIX = "element-call/"
     }
 
     // It's important to have extra capacity here to make sure we don't drop any messages
     override val interceptedMessages = MutableSharedFlow<String>(extraBufferCapacity = 10)
 
+    @Volatile
+    var trustedOrigin: String? = null
+        private set
+
+    @Volatile
+    private var currentMainFrameOrigin: String? = null
+
+    fun updateTrustedUrl(url: String) {
+        trustedOrigin = extractHttpsOrigin(url)
+    }
+
+    private fun isTrustedOrigin(urlOrOrigin: String?): Boolean {
+        val expected = trustedOrigin ?: return false
+        return extractHttpsOrigin(urlOrOrigin) == expected
+    }
+
     init {
+        val assetsHandler = WebViewAssetLoader.AssetsPathHandler(webView.context)
+        val scopedAssetHandler = WebViewAssetLoader.PathHandler { path ->
+            val normalized = path.trimStart('/')
+            val hasTraversal = normalized.contains('\\') || normalized.split('/').any { it == ".." || it == "." }
+            if (hasTraversal || !normalized.startsWith(ALLOWED_ASSET_PREFIX)) {
+                null
+            } else {
+                assetsHandler.handle(normalized)
+            }
+        }
         val assetLoader = WebViewAssetLoader.Builder()
-            .addPathHandler("/", WebViewAssetLoader.AssetsPathHandler(webView.context))
+            .addPathHandler("/", scopedAssetHandler)
             .build()
 
         webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest): Boolean {
+                if (request.isForMainFrame && !isTrustedOrigin(request.url.toString())) {
+                    Timber.w("Blocked WebView main-frame navigation to untrusted origin")
+                    return true
+                }
+                return super.shouldOverrideUrlLoading(view, request)
+            }
+
             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
+                currentMainFrameOrigin = extractHttpsOrigin(url)
+                if (!isTrustedOrigin(url)) {
+                    Timber.w("Refused JS bridge injection for untrusted WebView origin")
+                    return
+                }
 
                 // Due to https://github.com/element-hq/element-x-android/issues/4097
                 // we need to supply a logging implementation that correctly includes
@@ -115,7 +166,9 @@ class WebViewWidgetMessageInterceptor(
             }
 
             override fun onPageFinished(view: WebView, url: String) {
-                onUrlLoaded(url)
+                if (isTrustedOrigin(url)) {
+                    onUrlLoaded(url)
+                }
             }
 
             override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
@@ -162,18 +215,9 @@ class WebViewWidgetMessageInterceptor(
             }
         }
 
-        // Always register JavascriptInterface as the baseline message channel.
-        // This works on all WebView implementations including Huawei.
-        webView.addJavascriptInterface(object {
-            @JavascriptInterface
-            fun postMessage(json: String?) {
-                onMessageReceived(json)
-            }
-        }, LISTENER_NAME)
-
-        // Additionally register WebMessageListener on WebViews that reliably support it.
+        // Prefer WebMessageListener on WebViews that reliably support it (Chromium 119+).
         // Huawei WebView (Chromium < 119) reports WEB_MESSAGE_LISTENER as supported
-        // but silently drops messages, so we only trust it on Chromium 119+.
+        // but silently drops messages, so we keep JavascriptInterface as a fallback there.
         // See: https://github.com/element-hq/element-x-android/issues/6632
         val webViewVersionName = WebViewCompat.getCurrentWebViewPackage(webView.context)?.versionName.orEmpty()
         Timber.d("Using WebView version: $webViewVersionName")
@@ -185,15 +229,33 @@ class WebViewWidgetMessageInterceptor(
                 webView,
                 LISTENER_NAME,
                 setOf("*"),
-                WebViewCompat.WebMessageListener { _, message, _, _, _ ->
+                WebViewCompat.WebMessageListener { _, message, sourceOrigin, isMainFrame, _ ->
+                    if (!isMainFrame || !isTrustedOrigin(sourceOrigin.toString())) {
+                        Timber.w("Ignored WebView message from untrusted frame or origin")
+                        return@WebMessageListener
+                    }
                     onMessageReceived(message.data)
                 }
             )
+        } else {
+            webView.addJavascriptInterface(object {
+                @JavascriptInterface
+                fun postMessage(json: String?) {
+                    if (!isTrustedOrigin(currentMainFrameOrigin)) {
+                        Timber.w("Ignored JS bridge message from untrusted origin")
+                        return
+                    }
+                    onMessageReceived(json)
+                }
+            }, LISTENER_NAME)
         }
     }
 
     override fun sendMessage(message: String) {
-        webView.evaluateJavascript("postMessage($message, '*')", null)
+        val targetOrigin = trustedOrigin ?: return
+        val quotedMessage = JSONObject.quote(message)
+        val quotedOrigin = JSONObject.quote(targetOrigin)
+        webView.evaluateJavascript("window.postMessage(JSON.parse($quotedMessage), $quotedOrigin)", null)
     }
 
     private fun onMessageReceived(json: String?) {

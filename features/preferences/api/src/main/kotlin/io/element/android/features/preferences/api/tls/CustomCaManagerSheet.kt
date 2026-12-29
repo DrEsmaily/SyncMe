@@ -35,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +76,7 @@ import java.util.TimeZone
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.rustls.platformverifier.CustomCaCertificate
@@ -86,7 +88,19 @@ import org.rustls.platformverifier.CustomCaStore
 private data class PendingCaImport(
     val rawBytes: ByteArray,
     val certificates: ImmutableList<CustomCaCertificate>,
-)
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is PendingCaImport) return false
+        return rawBytes.contentEquals(other.rawBytes) && certificates == other.certificates
+    }
+
+    override fun hashCode(): Int {
+        var result = rawBytes.contentHashCode()
+        result = 31 * result + certificates.hashCode()
+        return result
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,9 +124,9 @@ fun CustomCaManagerSheet(
     val config by configFlow.collectAsState()
 
     var pendingImport by remember { mutableStateOf<PendingCaImport?>(null) }
-    var showPasteDialog by remember { mutableStateOf(false) }
-    var showClearAllDialog by remember { mutableStateOf(false) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showPasteDialog by rememberSaveable { mutableStateOf(false) }
+    var showClearAllDialog by rememberSaveable { mutableStateOf(false) }
+    var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun validateBytes(bytes: ByteArray) {
         coroutineScope.launch {
@@ -122,6 +136,22 @@ fun CustomCaManagerSheet(
             result.onSuccess { certs ->
                 pendingImport = PendingCaImport(rawBytes = bytes, certificates = certs)
             }.onFailure { error ->
+                errorMessage = formatCustomCaError(context, error)
+            }
+        }
+    }
+
+    fun runStoreMutation(action: () -> Unit) {
+        if (isInspectionMode) return
+        val appContext = context.applicationContext
+        coroutineScope.launch {
+            val result = withContext(Dispatchers.IO + NonCancellable) {
+                runCatching {
+                    CustomCaStore.ensureInitialized(appContext)
+                    action()
+                }
+            }
+            result.onFailure { error ->
                 errorMessage = formatCustomCaError(context, error)
             }
         }
@@ -149,10 +179,7 @@ fun CustomCaManagerSheet(
         CustomCaManagerSheetContent(
             config = config,
             onToggleEnabled = { enabled ->
-                if (!isInspectionMode) {
-                    CustomCaStore.ensureInitialized(context)
-                    CustomCaStore.setEnabled(enabled)
-                }
+                runStoreMutation { CustomCaStore.setEnabled(enabled) }
             },
             onImportFileClick = {
                 filePicker.launch(arrayOf("*/*"))
@@ -164,10 +191,7 @@ fun CustomCaManagerSheet(
                 copyFingerprint(context, fingerprint)
             },
             onRemoveCertificate = { fingerprint ->
-                if (!isInspectionMode) {
-                    CustomCaStore.ensureInitialized(context)
-                    CustomCaStore.removeCertificate(fingerprint)
-                }
+                runStoreMutation { CustomCaStore.removeCertificate(fingerprint) }
             },
             onRemoveAllClick = {
                 showClearAllDialog = true
@@ -191,24 +215,25 @@ fun CustomCaManagerSheet(
             onConfirm = {
                 val rawBytes = pending.rawBytes
                 pendingImport = null
+                val appContext = context.applicationContext
                 coroutineScope.launch {
-                    val saveResult = withContext(Dispatchers.IO) {
+                    val saveResult = withContext(Dispatchers.IO + NonCancellable) {
                         runCatching {
-                            CustomCaStore.ensureInitialized(context)
+                            CustomCaStore.ensureInitialized(appContext)
                             CustomCaStore.importCertificates(rawBytes)
                         }
                     }
                     saveResult.onSuccess { summary ->
-                        if (summary.duplicateCount > 0 && summary.imported.isEmpty()) {
-                            val msg = context.resources.getQuantityString(
+                        if (summary.duplicateCount > 0) {
+                            val msg = appContext.resources.getQuantityString(
                                 CommonPlurals.syncme_custom_ca_import_duplicates,
                                 summary.duplicateCount,
                                 summary.duplicateCount,
                             )
-                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show()
                         }
                     }.onFailure { error ->
-                        errorMessage = formatCustomCaError(context, error)
+                        errorMessage = formatCustomCaError(appContext, error)
                     }
                 }
             },
@@ -224,10 +249,7 @@ fun CustomCaManagerSheet(
             destructiveSubmit = true,
             onSubmitClick = {
                 showClearAllDialog = false
-                if (!isInspectionMode) {
-                    CustomCaStore.ensureInitialized(context)
-                    CustomCaStore.clearAll()
-                }
+                runStoreMutation { CustomCaStore.clearAll() }
             },
             onDismiss = { showClearAllDialog = false },
         )
@@ -527,7 +549,7 @@ private fun PastePemDialog(
     onValidate: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var pemText by remember { mutableStateOf("") }
+    var pemText by rememberSaveable { mutableStateOf("") }
     BasicAlertDialog(onDismissRequest = onDismiss) {
         Surface(
             shape = RoundedCornerShape(16.dp),
@@ -705,6 +727,8 @@ private fun formatCustomCaError(context: Context, error: Throwable): String = wh
     is CustomCaImportException.WeakCryptography ->
         context.getString(CommonStrings.syncme_custom_ca_error_weak_crypto, error.subject, error.detail)
     is CustomCaImportException.InvalidSelfSignature ->
+        context.getString(CommonStrings.syncme_custom_ca_error_bad_signature, error.subject)
+    is CustomCaImportException.InvalidIssuerSignature ->
         context.getString(CommonStrings.syncme_custom_ca_error_bad_signature, error.subject)
     is CustomCaImportException.TooManyCertificates ->
         context.getString(CommonStrings.syncme_custom_ca_error_too_many)

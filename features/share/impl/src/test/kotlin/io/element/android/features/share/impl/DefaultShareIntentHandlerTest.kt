@@ -7,13 +7,9 @@
 
 package io.element.android.features.share.impl
 
-import android.content.ComponentName
 import android.content.ContentProvider
 import android.content.ContentValues
-import android.content.Context
-import android.content.ContextWrapper
 import android.content.Intent
-import android.content.IntentFilter
 import android.database.Cursor
 import android.net.Uri
 import androidx.core.net.toUri
@@ -26,7 +22,6 @@ import io.element.android.tests.testutils.robolectric.RobolectricTest
 import org.junit.Test
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
-import org.robolectric.Shadows.shadowOf
 
 class DefaultShareIntentHandlerTest : RobolectricTest() {
     @Test
@@ -221,28 +216,48 @@ class DefaultShareIntentHandlerTest : RobolectricTest() {
     }
 
     @Test
-    fun `the intent is made explicit for the application which will read the uri`() {
-        val intent = aSendIntent(type = "message/rfc822", uri = "content://sender/logs.zip".toUri())
-        givenAnApplicationHandling(intent)
-        createDefaultShareIntentHandler().handleIncomingShareIntent(intent)
-        assertThat(intent.action).isNull()
-        assertThat(intent.component).isEqualTo(ComponentName(A_PACKAGE_NAME, AN_ACTIVITY_NAME))
-    }
-
-    @Test
-    fun `the intent stays implicit when the uri permission cannot be granted`() {
-        val uri = "content://sender/logs.zip".toUri()
-        val intent = aSendIntent(type = "message/rfc822", uri = uri)
-        givenAnApplicationHandling(intent)
-        val result = DefaultShareIntentHandler(
-            context = FailingGrantUriPermissionContext(RuntimeEnvironment.getApplication()),
-        ).handleIncomingShareIntent(intent)
-        assertThat(intent.action).isEqualTo(Intent.ACTION_SEND)
-        assertThat(intent.component).isNull()
+    fun `rejects internal file uris inside application data directory`() {
+        val app = RuntimeEnvironment.getApplication()
+        val internalFile = java.io.File(app.filesDir, "syncme-custom-ca/config.properties").apply {
+            parentFile?.mkdirs()
+            writeText("enabled=true")
+        }
+        val externalUri = "content://sender/image.jpg".toUri()
+        val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = MimeTypes.Any
+            putParcelableArrayListExtra(
+                Intent.EXTRA_STREAM,
+                arrayListOf(externalUri, Uri.fromFile(internalFile)),
+            )
+        }
+        val result = createDefaultShareIntentHandler().handleIncomingShareIntent(intent)
         assertThat(result).isEqualTo(
             ShareIntentData.Uris(
                 text = null,
-                uris = listOf(UriToShare(uri = uri, mimeType = "message/rfc822")),
+                uris = listOf(UriToShare(uri = externalUri, mimeType = MimeTypes.Any)),
+            )
+        )
+    }
+
+    @Test
+    fun `allows own fileprovider only for normalized cache temp media path`() {
+        val pkg = RuntimeEnvironment.getApplication().packageName
+        val allowed = "content://$pkg.fileprovider/cache/temp/media/shared.jpg".toUri()
+        val blockedSound = "content://$pkg.fileprovider/notification_sounds/ring.ogg".toUri()
+        val blockedTraversal = "content://$pkg.fileprovider/cache/temp/media/../logs/app.log".toUri()
+        val blockedNotif = "content://$pkg.notifications.fileprovider/downloads/temp/notif/x.png".toUri()
+        val intent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = MimeTypes.Any
+            putParcelableArrayListExtra(
+                Intent.EXTRA_STREAM,
+                arrayListOf(allowed, blockedSound, blockedTraversal, blockedNotif),
+            )
+        }
+        val result = createDefaultShareIntentHandler().handleIncomingShareIntent(intent)
+        assertThat(result).isEqualTo(
+            ShareIntentData.Uris(
+                text = null,
+                uris = listOf(UriToShare(uri = allowed, mimeType = MimeTypes.Any)),
             )
         )
     }
@@ -252,29 +267,9 @@ class DefaultShareIntentHandlerTest : RobolectricTest() {
         putExtra(Intent.EXTRA_STREAM, uri)
     }
 
-    private fun givenAnApplicationHandling(intent: Intent) {
-        val componentName = ComponentName(A_PACKAGE_NAME, AN_ACTIVITY_NAME)
-        shadowOf(RuntimeEnvironment.getApplication().packageManager).apply {
-            addActivityIfNotPresent(componentName)
-            addIntentFilterForActivity(
-                componentName,
-                IntentFilter(intent.action).apply {
-                    addCategory(Intent.CATEGORY_DEFAULT)
-                    addDataType(intent.type)
-                }
-            )
-        }
-    }
-
     private fun createDefaultShareIntentHandler() = DefaultShareIntentHandler(
         context = RuntimeEnvironment.getApplication(),
     )
-
-    private class FailingGrantUriPermissionContext(context: Context) : ContextWrapper(context) {
-        override fun grantUriPermission(toPackage: String, uri: Uri, modeFlags: Int) {
-            error("Unable to grant Uri permission")
-        }
-    }
 
     private class ZipContentProvider : ContentProvider() {
         override fun onCreate() = true
@@ -294,10 +289,5 @@ class DefaultShareIntentHandlerTest : RobolectricTest() {
         override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?) = 0
 
         override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<out String>?) = 0
-    }
-
-    private companion object {
-        const val A_PACKAGE_NAME = "io.element.android.x"
-        const val AN_ACTIVITY_NAME = "io.element.android.x.MainActivity"
     }
 }

@@ -115,7 +115,11 @@ class PinUnlockPresenter(
                     pinEntryState.value = pinEntry.process(event.pinKeypadModel)
                 }
                 PinUnlockEvent.OnForgetPin -> showSignOutPrompt = true
-                PinUnlockEvent.ClearSignOutPrompt -> showSignOutPrompt = false
+                PinUnlockEvent.ClearSignOutPrompt -> {
+                    if (remainingAttempts.dataOrNull() != 0 && pinEntry !is AsyncData.Failure) {
+                        showSignOutPrompt = false
+                    }
+                }
                 PinUnlockEvent.SignOut -> {
                     if (showSignOutPrompt) {
                         showSignOutPrompt = false

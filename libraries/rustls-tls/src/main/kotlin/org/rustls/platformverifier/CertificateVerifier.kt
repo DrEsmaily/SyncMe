@@ -8,7 +8,6 @@ import android.net.http.X509TrustManagerExtensions
 import androidx.annotation.VisibleForTesting
 import java.io.ByteArrayInputStream
 import java.security.KeyStore
-import java.security.KeyStoreException
 import java.security.cert.CertPathValidator
 import java.security.cert.CertPathValidatorException
 import java.security.cert.CertificateException
@@ -136,7 +135,7 @@ internal object CertificateVerifier {
         val rootCAs = mutableListOf<X509Certificate>()
 
         val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
-        factory.init(systemKeystore)
+        factory.init(null as KeyStore?)
 
         val availableTrustManagers = try {
             factory.trustManagers
@@ -158,22 +157,17 @@ internal object CertificateVerifier {
 
     private val certFactory: CertificateFactory = CertificateFactory.getInstance("X.509")
 
-    @get:Synchronized
-    private val systemKeystore: KeyStore? = try {
-        KeyStore.getInstance("AndroidCAStore")
-    } catch (_: KeyStoreException) {
-        null
-    }
-
+    // Passing null to TrustManagerFactory.init delegates to Android's NetworkSecurityConfig
+    // RootTrustManager (system CAs only in release builds, avoiding AndroidCAStore's user:* entries).
     @get:Synchronized
     @set:Synchronized
     private var systemTrustManager: Lazy<X509TrustManagerExtensions?> =
-        makeLazyTrustManager(systemKeystore)
+        makeLazyTrustManager(null)
 
     @VisibleForTesting
     @Synchronized
     internal fun resetForTesting() {
-        systemTrustManager = makeLazyTrustManager(systemKeystore)
+        systemTrustManager = makeLazyTrustManager(null)
     }
 
     @JvmStatic
@@ -227,7 +221,7 @@ internal object CertificateVerifier {
         val (trustManager, _) = if (!BuildConfig.TEST) {
             val trustManager =
                 systemTrustManager.value ?: return VerificationResult(StatusCode.Unavailable)
-            Pair(trustManager, systemKeystore)
+            Pair(trustManager, null)
         } else {
             if (mockKeystore.size() != 0) {
                 val trustManager = mockTrustManager.value!!
@@ -235,7 +229,7 @@ internal object CertificateVerifier {
             } else {
                 val trustManager =
                     systemTrustManager.value ?: return VerificationResult(StatusCode.Unavailable)
-                Pair(trustManager, systemKeystore)
+                Pair(trustManager, null)
             }
         }
 
@@ -254,10 +248,15 @@ internal object CertificateVerifier {
         } catch (e: CertificateException) {
             // Only consult user-supplied custom CA roots when opt-in custom trust is enabled
             // and system trust rejected the chain. Expiry, EKU, and Rust SAN checks still apply.
-            val customTrustManager = CustomCaStore.currentTrustManagerExtensions()
+            val customTrustManager = CustomCaStore.currentTrustManagerExtensions(time)
             if (customTrustManager != null) {
                 try {
-                    customTrustManager.checkServerTrusted(certificateChain.toTypedArray(), authMethod, serverName)
+                    val customChain = customTrustManager.checkServerTrusted(certificateChain.toTypedArray(), authMethod, serverName)
+                    val verificationDate = Date(time)
+                    for (cert in customChain) {
+                        cert.checkValidity(verificationDate)
+                    }
+                    customChain
                 } catch (customError: CertificateException) {
                     if (isExpirationCause(customError)) {
                         return VerificationResult(StatusCode.Expired, customError.toString())

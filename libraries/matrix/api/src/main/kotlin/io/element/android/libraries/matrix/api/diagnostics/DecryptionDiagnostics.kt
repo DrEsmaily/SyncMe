@@ -10,11 +10,13 @@ import io.element.android.libraries.matrix.api.timeline.item.event.EventTimeline
 import io.element.android.libraries.matrix.api.timeline.item.event.LocalEventSendState
 import io.element.android.libraries.matrix.api.timeline.item.event.UnableToDecryptContent
 import java.io.File
-import java.security.MessageDigest
+import java.security.SecureRandom
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /** Opt-in structured metadata only. Never accepts message bodies, exception text or key material. */
 object DecryptionDiagnostics {
@@ -45,6 +47,8 @@ object DecryptionDiagnostics {
     @Volatile var enabled = false
         private set
     @Volatile private var directory: File? = null
+    @Volatile private var hmacKey: ByteArray? = null
+    private val hmacKeyLock = Any()
     private val generation = AtomicLong()
     private val dropped = AtomicLong()
     private val sequence = AtomicLong()
@@ -126,7 +130,7 @@ object DecryptionDiagnostics {
     fun report(): String = executor.submit<String> {
         val dir = directory
         "SyncMe decryption diagnostics v1\nUTC epoch milliseconds; enabled=$enabled dropped=${dropped.get()}\n" +
-            "References are SHA-256 fingerprints. SEND_QUEUED means accepted locally, not key delivery.\n" +
+            "References are keyed HMAC-SHA256 fingerprints. SEND_QUEUED means accepted locally, not key delivery.\n" +
             "EVENT_AVAILABLE does not prove delivery to another device. Native key transport is not captured.\n" +
             listOf("previous.txt", "current.txt").joinToString("") { name ->
                 dir?.let { File(it, name) }?.takeIf { it.exists() }?.readText().orEmpty()
@@ -138,6 +142,9 @@ object DecryptionDiagnostics {
         synchronized(lastEvents) { lastEvents.clear() }
         executor.submit {
             directory?.listFiles()?.forEach { it.delete() }
+            synchronized(hmacKeyLock) {
+                hmacKey = null
+            }
             dropped.set(0)
         }.get()
     }
@@ -147,6 +154,33 @@ object DecryptionDiagnostics {
             .onFailure { dropped.incrementAndGet() }
     }
 
-    internal fun fingerprint(value: String): String = MessageDigest.getInstance("SHA-256")
-        .digest(value.toByteArray(Charsets.UTF_8)).take(12).joinToString("") { "%02x".format(it) }
+    private fun resolveHmacKey(): ByteArray = hmacKey ?: synchronized(hmacKeyLock) {
+        hmacKey ?: run {
+            val keyFile = directory?.let { File(it, ".hmac-key") }
+            val loaded = keyFile?.takeIf { it.isFile && it.length() == 32L }
+                ?.let { runCatching { it.readBytes() }.getOrNull() }
+                ?.takeIf { it.size == 32 }
+            val resolved = loaded ?: ByteArray(32).also { bytes ->
+                SecureRandom().nextBytes(bytes)
+                if (keyFile != null) {
+                    runCatching {
+                        keyFile.parentFile?.mkdirs()
+                        keyFile.writeBytes(bytes)
+                        keyFile.setReadable(false, false)
+                        keyFile.setReadable(true, true)
+                        keyFile.setWritable(false, false)
+                        keyFile.setWritable(true, true)
+                    }
+                }
+            }
+            hmacKey = resolved
+            resolved
+        }
+    }
+
+    internal fun fingerprint(value: String): String {
+        val mac = Mac.getInstance("HmacSHA256")
+        mac.init(SecretKeySpec(resolveHmacKey(), "HmacSHA256"))
+        return mac.doFinal(value.toByteArray(Charsets.UTF_8)).take(12).joinToString("") { "%02x".format(it) }
+    }
 }

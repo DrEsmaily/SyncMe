@@ -10,6 +10,9 @@ import org.json.JSONObject
 internal const val GITHUB_LATEST_RELEASE_API = "https://api.github.com/repos/DrEsmaily/SyncMe/releases/latest"
 internal const val GITHUB_RELEASE_DOWNLOAD_PREFIX = "https://github.com/DrEsmaily/SyncMe/releases/download/"
 internal const val MAX_RELEASE_METADATA_BYTES = 262144
+internal const val OFFICIAL_SYNCME_PACKAGE_NAME = "io.syncme.app.syncmerelease"
+internal const val OFFICIAL_SYNCME_SIGNING_CERT_SHA256 =
+    "244313d363b9b8f7462d63968a800e76c5ec34db44cde66ae74157c51f462249"
 
 internal fun activeUpdateMetadataUrl(): String =
     BuildConfig.SYNCME_UPDATE_METADATA_URL.ifBlank { GITHUB_LATEST_RELEASE_API }
@@ -18,10 +21,20 @@ internal fun activeAllowedApkPrefix(): String =
     BuildConfig.SYNCME_UPDATE_APK_PREFIX.ifBlank { GITHUB_RELEASE_DOWNLOAD_PREFIX }
 
 internal fun requireAllowedDownloadUrl(url: String, allowedPrefix: String = activeAllowedApkPrefix()) {
-    require(allowedPrefix.startsWith("https://"))
-    require(url.startsWith("https://") && url.regionMatches(0, allowedPrefix, 0, allowedPrefix.length, ignoreCase = true))
-    require(url.endsWith(".apk") && !url.endsWith("-UNSIGNED.apk", ignoreCase = true))
-    require(!url.contains('?') && !url.contains('#') && !url.contains('\\') && !url.contains(' ') && !url.contains(".."))
+    require(!url.contains('?') && !url.contains('#') && !url.contains('\\') && !url.contains(' ') && !url.contains('%'))
+    require(!allowedPrefix.contains('?') && !allowedPrefix.contains('#') && !allowedPrefix.contains('\\') && !allowedPrefix.contains(' ') && !allowedPrefix.contains('%'))
+    val prefixUri = java.net.URI(allowedPrefix)
+    val urlUri = java.net.URI(url)
+    require(prefixUri.scheme.equals("https", ignoreCase = true) && prefixUri.rawUserInfo == null && !prefixUri.host.isNullOrBlank())
+    require(urlUri.scheme.equals("https", ignoreCase = true) && urlUri.rawUserInfo == null && !urlUri.host.isNullOrBlank())
+    require(urlUri.host.equals(prefixUri.host, ignoreCase = true) && urlUri.port == prefixUri.port)
+    val rawPrefixPath = prefixUri.rawPath.orEmpty().ifEmpty { "/" }
+    val normalizedPrefixPath = if (rawPrefixPath.endsWith("/")) rawPrefixPath else "$rawPrefixPath/"
+    val targetPath = urlUri.rawPath.orEmpty()
+    require(targetPath.startsWith(normalizedPrefixPath))
+    val segments = targetPath.split('/')
+    require(segments.none { it == "." || it == ".." })
+    require(targetPath.endsWith(".apk") && !targetPath.endsWith("-UNSIGNED.apk", ignoreCase = true))
 }
 
 internal data class UpdateRelease(
@@ -149,10 +162,22 @@ internal fun requireCompatibleUpdate(
     archive: android.content.pm.PackageInfo,
     installed: android.content.pm.PackageInfo,
     versionCode: Long? = null,
+    pinnedSigningCertSha256: String? = null,
 ) {
-    fun signatures(info: android.content.pm.PackageInfo): Set<String> =
-        (if (android.os.Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures)
-            .orEmpty().map { it.toCharsString() }.toSet()
+    fun signerDigests(info: android.content.pm.PackageInfo): Set<String> {
+        val rawSigners = if (android.os.Build.VERSION.SDK_INT >= 28) {
+            val signingInfo = info.signingInfo ?: return emptySet()
+            if (signingInfo.hasMultipleSigners()) return emptySet()
+            signingInfo.apkContentsSigners
+        } else {
+            info.signatures
+        }.orEmpty()
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        return rawSigners.map { sig ->
+            digest.reset()
+            digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
+        }.toSet()
+    }
     val archiveCode = androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(archive)
     val installedCode = androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(installed)
     require(archive.packageName == installed.packageName)
@@ -160,5 +185,10 @@ internal fun requireCompatibleUpdate(
         require(archiveCode == versionCode)
     }
     require(archiveCode > installedCode)
-    require(signatures(archive).isNotEmpty() && signatures(archive) == signatures(installed))
+    val archiveSigners = signerDigests(archive)
+    val installedSigners = signerDigests(installed)
+    require(archiveSigners.isNotEmpty() && archiveSigners == installedSigners)
+    if (pinnedSigningCertSha256 != null) {
+        require(archiveSigners == setOf(pinnedSigningCertSha256.lowercase(java.util.Locale.ROOT)))
+    }
 }

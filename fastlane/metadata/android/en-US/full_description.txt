@@ -7,5 +7,6 @@ Built on the Matrix open standard and Element X Android foundations, SyncMe adds
 • Rich media albums: select and order photos and videos with a shared caption and quality options.
 • Shared presence and last-seen indicators: consistent Online, Away, and approximate last-seen status across direct chats, profiles, and groups.
 • Persian calendar and bidirectional RTL layout: selectable Solar Hijri (Jalali) calendar and mixed-direction RTL/LTR message rendering.
-• Verified GitHub Releases updates: resumable downloads verified against size, SHA-256, package identity, version code, and signing certificate before installation.
+• Opt-in Custom Root CA: import and toggle private X.509v3 Root and Intermediate CAs for self-hosted Matrix homeservers without installing OS-wide user certificates.
+• Verified GitHub Releases updates: resumable downloads staged in private storage and verified against size, SHA-256, package identity, version code, and pinned signing certificate before installation.
 • End-to-end encryption: interoperable Matrix encryption across any compatible Matrix homeserver.

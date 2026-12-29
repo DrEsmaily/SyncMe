@@ -191,10 +191,23 @@ class AndroidLocalMediaActions(
     }
 
     private fun saveOnDiskUsingExternalStorageApi(localMedia: LocalMedia) {
-        val target = File(
-            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-            localMedia.info.filename
-        )
+        val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        downloadsDir.mkdirs()
+        val safeName = io.element.android.libraries.androidutils.file.sanitizeSingleFileName(localMedia.info.filename)
+            ?: "download"
+        var target = File(downloadsDir, safeName)
+        if (target.exists()) {
+            val base = target.nameWithoutExtension
+            val ext = target.extension.takeIf { it.isNotEmpty() }?.let { ".$it" }.orEmpty()
+            var index = 1
+            while (target.exists()) {
+                target = File(downloadsDir, "${base}_$index$ext")
+                index++
+            }
+        }
+        require(target.canonicalFile.parentFile == downloadsDir.canonicalFile) {
+            "Rejected unsafe download filename"
+        }
         localMedia.openStream()?.use { input ->
             FileOutputStream(target).use { output ->
                 input.copyTo(output)

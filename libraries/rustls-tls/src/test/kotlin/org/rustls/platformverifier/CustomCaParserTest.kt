@@ -188,4 +188,54 @@ class CustomCaParserTest {
             CustomCaParser.parseAndValidate(ByteArray(CustomCaParser.MAX_IMPORT_BYTES + 1), nowMillis)
         }
     }
+
+    @Test
+    fun `rejects forged intermediate in bundle when matching issuer is present`() {
+        val root = TestX509CertificateBuilder.buildCertificate(
+            subjectDn = "CN=Root CA,O=Private",
+            subjectKeyPair = TestX509CertificateBuilder.generateEcKeyPair(),
+            isCa = true,
+            keyUsageBits = setOf(TestX509CertificateBuilder.KEY_USAGE_KEY_CERT_SIGN),
+        )
+        val attackerRoot = TestX509CertificateBuilder.buildCertificate(
+            subjectDn = "CN=Attacker CA,O=Evil",
+            subjectKeyPair = TestX509CertificateBuilder.generateEcKeyPair(),
+            isCa = true,
+            keyUsageBits = setOf(TestX509CertificateBuilder.KEY_USAGE_KEY_CERT_SIGN),
+        )
+        val forgedIntermediate = TestX509CertificateBuilder.buildCertificate(
+            subjectDn = "CN=Forged Intermediate,O=Evil",
+            subjectKeyPair = TestX509CertificateBuilder.generateEcKeyPair(),
+            issuerDn = "CN=Root CA,O=Private",
+            issuerPrivateKey = attackerRoot.keyPair.private,
+            isCa = true,
+            keyUsageBits = setOf(TestX509CertificateBuilder.KEY_USAGE_KEY_CERT_SIGN),
+        )
+        val bundle = root.toPem() + "\n" + forgedIntermediate.toPem()
+        assertThrows(CustomCaImportException.InvalidIssuerSignature::class.java) {
+            CustomCaParser.parseAndValidate(bundle.toByteArray(Charsets.UTF_8), nowMillis)
+        }
+    }
+
+    @Test
+    fun `allows standalone intermediate CA when issuer is absent from bundle`() {
+        val root = TestX509CertificateBuilder.buildCertificate(
+            subjectDn = "CN=External Root CA,O=Private",
+            subjectKeyPair = TestX509CertificateBuilder.generateEcKeyPair(),
+            isCa = true,
+            keyUsageBits = setOf(TestX509CertificateBuilder.KEY_USAGE_KEY_CERT_SIGN),
+        )
+        val intermediate = TestX509CertificateBuilder.buildCertificate(
+            subjectDn = "CN=Standalone Intermediate CA,O=Private",
+            subjectKeyPair = TestX509CertificateBuilder.generateEcKeyPair(),
+            issuerDn = "CN=External Root CA,O=Private",
+            issuerPrivateKey = root.keyPair.private,
+            isCa = true,
+            pathLenConstraint = 0,
+            keyUsageBits = setOf(TestX509CertificateBuilder.KEY_USAGE_KEY_CERT_SIGN),
+        )
+        val parsed = CustomCaParser.parseAndValidate(intermediate.toPem().toByteArray(Charsets.UTF_8), nowMillis)
+        assertThat(parsed).hasSize(1)
+        assertThat(parsed.first().isRootCa).isFalse()
+    }
 }

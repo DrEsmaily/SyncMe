@@ -548,6 +548,46 @@ class AndroidMediaPreProcessorTest : RobolectricTest() {
         assertThat(failure?.cause).isInstanceOf(FileNotFoundException::class.java)
     }
 
+    @Test
+    fun `rejects internal file uri outside cacheDir and inside cacheDir logs`() = runTest {
+        val context = InstrumentationRegistry.getInstrumentation().context
+        val sut = createAndroidMediaPreProcessor(context)
+        val internalFile = File(context.filesDir, "secret.txt").apply {
+            parentFile?.mkdirs()
+            writeText("secret")
+        }
+        val logsFile = File(context.cacheDir, "logs/app.log").apply {
+            parentFile?.mkdirs()
+            writeText("log")
+        }
+        for (blocked in listOf(internalFile, logsFile)) {
+            val result = sut.process(
+                uri = blocked.toUri(),
+                mimeType = MimeTypes.PlainText,
+                deleteOriginal = false,
+                mediaOptimizationConfig = MediaOptimizationConfig(
+                    compressImages = false,
+                    videoCompressionPreset = VideoCompressionPreset.STANDARD,
+                ),
+            )
+            assertThat(result.isFailure).isTrue()
+            assertThat(result.exceptionOrNull()?.cause).isInstanceOf(SecurityException::class.java)
+        }
+    }
+
+    @Test
+    fun `sanitizes path traversal filenames into isolated uploads directory`() {
+        assertThat(
+            io.element.android.libraries.androidutils.file.sanitizeSingleFileName("../../files/syncme-custom-ca/config.properties"),
+        ).isEqualTo("config.properties")
+        assertThat(
+            io.element.android.libraries.androidutils.file.sanitizeSingleFileName("..\\..\\shared_prefs\\prefs.xml"),
+        ).isEqualTo("prefs.xml")
+        assertThat(io.element.android.libraries.androidutils.file.sanitizeSingleFileName("..")).isNull()
+        assertThat(io.element.android.libraries.androidutils.file.sanitizeSingleFileName(".")).isNull()
+        assertThat(io.element.android.libraries.androidutils.file.sanitizeSingleFileName("   ")).isNull()
+    }
+
     private fun TestScope.createAndroidMediaPreProcessor(
         context: Context,
         sdkIntVersion: Int = Build.VERSION_CODES.P,

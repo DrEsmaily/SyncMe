@@ -175,7 +175,7 @@ class SyncMeUpdater private constructor(private val context: Context) {
         for (hop in 0..2) {
             val connection = URL(currentUrl).openConnection() as HttpsURLConnection
             try {
-                if (BuildConfig.SYNCME_UPDATE_METADATA_URL.isNotEmpty()) {
+                if (shouldUseCustomCaForUpdaterUrl(currentUrl)) {
                     connection.sslSocketFactory = org.rustls.platformverifier.CustomCaStore.sslSocketFactory()
                 }
                 connection.connectTimeout = 10000
@@ -287,7 +287,10 @@ class SyncMeUpdater private constructor(private val context: Context) {
                 when (progress.first) {
                     DownloadManager.STATUS_SUCCESSFUL -> {
                         mutableState.value = UpdateState(UpdateStage.Verifying, release)
-                        withContext(Dispatchers.IO) { verify(release, activeId) }
+                        withContext(Dispatchers.IO) {
+                            stageCompletedExternalDownload(release, activeId)
+                            verify(release, RECOVERY_DOWNLOAD)
+                        }
                         mutableState.value = UpdateState(UpdateStage.Ready, release)
                         return
                     }
@@ -407,16 +410,15 @@ class SyncMeUpdater private constructor(private val context: Context) {
         val release = state.value.release ?: return
         launchExclusiveTask {
             var verified = false
-            val currentId = downloadId.get()
             try {
                 mutableState.value = UpdateState(UpdateStage.Verifying, release)
                 val uri = withContext(Dispatchers.IO) {
-                    verify(release, currentId)
-                    if (currentId == RECOVERY_DOWNLOAD) {
-                        FileProvider.getUriForFile(context, "${context.packageName}.updatefileprovider", recovery.file(release))
-                    } else {
-                        requireNotNull(downloads.getUriForDownloadedFile(currentId))
+                    val activeId = downloadId.get()
+                    if (activeId != RECOVERY_DOWNLOAD) {
+                        stageCompletedExternalDownload(release, activeId)
                     }
+                    verify(release, RECOVERY_DOWNLOAD)
+                    FileProvider.getUriForFile(context, "${context.packageName}.updatefileprovider", recovery.file(release))
                 }
                 verified = true
                 withContext(Dispatchers.Main) {
@@ -440,6 +442,16 @@ class SyncMeUpdater private constructor(private val context: Context) {
         }
     }
 
+    private fun stageCompletedExternalDownload(release: UpdateRelease, externalDownloadId: Long) {
+        val externalFile = apkFile()
+        recovery.importCompletedDownload(release, externalFile)
+        // Persist internal ownership before deleting the external copy so process death stays recoverable.
+        check(preferences.edit().putLong(KEY_DOWNLOAD_ID, RECOVERY_DOWNLOAD).commit())
+        downloadId.set(RECOVERY_DOWNLOAD)
+        if (externalDownloadId >= 0L) runCatching { downloads.remove(externalDownloadId) }
+        runCatching { externalFile.delete() }
+    }
+
     private fun apkFile(): File = File(requireNotNull(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)), "syncme-update.apk")
 
     private fun verify(release: UpdateRelease, activeDownloadId: Long) {
@@ -456,7 +468,12 @@ class SyncMeUpdater private constructor(private val context: Context) {
         }
         require(digest.digest().joinToString("") { "%02x".format(java.util.Locale.ROOT, it) } == release.sha256)
         val archive = requireNotNull(context.packageManager.getPackageArchiveInfo(file.path, signatureFlags()))
-        requireCompatibleUpdate(archive, installedPackage, release.versionCode)
+        val pinnedCertSha256 = if (!BuildConfig.DEBUG && installedPackage.packageName == OFFICIAL_SYNCME_PACKAGE_NAME) {
+            OFFICIAL_SYNCME_SIGNING_CERT_SHA256
+        } else {
+            null
+        }
+        requireCompatibleUpdate(archive, installedPackage, release.versionCode, pinnedCertSha256)
     }
 
     @Suppress("DEPRECATION")

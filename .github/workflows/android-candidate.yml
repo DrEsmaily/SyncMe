@@ -2,6 +2,9 @@ name: Android ARM64 release candidate
 on:
   push:
     branches: [main, "release/**"]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,7 +18,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6
@@ -35,12 +38,12 @@ jobs:
           '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8'
           -Pkotlin.daemon.jvmargs=-Xmx1536m
       - name: Save resources checkpoint
-        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
             ~/.gradle/caches/build-cache-1
-            ~/.gradle/caches/modules-2/files-2.1
-          key: syncme-arm64-v1-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-resources
+            ~/.gradle/caches/modules-2
+          key: syncme-arm64-v2-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-resources
   compile:
     name: Compile Kotlin and Java
     needs: resources
@@ -48,7 +51,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6
@@ -62,12 +65,12 @@ jobs:
         with:
           cache-disabled: true
       - name: Restore resources checkpoint
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
             ~/.gradle/caches/build-cache-1
-            ~/.gradle/caches/modules-2/files-2.1
-          key: syncme-arm64-v1-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-resources
+            ~/.gradle/caches/modules-2
+          key: syncme-arm64-v2-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-resources
           fail-on-cache-miss: false
       - name: Compile the ARM64 release app
         run: >-
@@ -76,12 +79,12 @@ jobs:
           '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8'
           -Pkotlin.daemon.jvmargs=-Xmx1536m
       - name: Save compile checkpoint
-        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
             ~/.gradle/caches/build-cache-1
-            ~/.gradle/caches/modules-2/files-2.1
-          key: syncme-arm64-v1-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-compile
+            ~/.gradle/caches/modules-2
+          key: syncme-arm64-v2-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-compile
   package:
     name: Run R8 and package the APK
     needs: compile
@@ -89,7 +92,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6
@@ -103,12 +106,12 @@ jobs:
         with:
           cache-disabled: true
       - name: Restore compile checkpoint
-        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
             ~/.gradle/caches/build-cache-1
-            ~/.gradle/caches/modules-2/files-2.1
-          key: syncme-arm64-v1-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-compile
+            ~/.gradle/caches/modules-2
+          key: syncme-arm64-v2-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-compile
           fail-on-cache-miss: false
       # Full Android Lint runs in android-pr.yml; keep the 5 GiB R8 heap budget isolated on 7 GiB runners.
       - name: Optimize and package the release

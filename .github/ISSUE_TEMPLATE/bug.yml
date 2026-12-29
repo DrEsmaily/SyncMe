@@ -8,7 +8,7 @@ body:
     id: version
     attributes:
       label: SyncMe version and build number
-      placeholder: "Example: 1.5.4 (286)"
+      placeholder: "Example: 1.5.9 (291)"
     validations:
       required: true
   - type: input

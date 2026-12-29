@@ -42,7 +42,7 @@ object TlsAudit {
 
     fun setEnabled(context: Context, value: Boolean) {
         reportDir = File(context.filesDir, "syncme-tls-audit")
-        rustLogRoot = File(context.cacheDir, "logs")
+        rustLogRoot = File(context.filesDir, "syncme-native-audit-logs")
         nativeClearMarker = File(context.filesDir, "syncme-tls-audit/native-clear-cutoff.txt")
         if (!value) {
             enabled = false

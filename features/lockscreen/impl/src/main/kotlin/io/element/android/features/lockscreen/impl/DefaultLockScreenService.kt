@@ -62,9 +62,11 @@ class DefaultLockScreenService(
         })
         biometricAuthenticatorManager.addCallback(object : DefaultBiometricUnlockCallback() {
             override fun onBiometricAuthenticationSuccess() {
-                _lockState.value = LockScreenLockState.Unlocked
                 coroutineScope.launch {
-                    lockScreenStore.resetCounter()
+                    if (lockScreenStore.getRemainingPinCodeAttemptsNumber() > 0) {
+                        lockScreenStore.resetCounter()
+                        _lockState.value = LockScreenLockState.Unlocked
+                    }
                 }
             }
         })

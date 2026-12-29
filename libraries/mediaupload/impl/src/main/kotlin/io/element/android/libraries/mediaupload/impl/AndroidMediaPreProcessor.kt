@@ -83,6 +83,7 @@ class AndroidMediaPreProcessor(
         mediaOptimizationConfig: MediaOptimizationConfig,
     ): Result<MediaUploadInfo> = withContext(coroutineDispatchers.computation) {
         runCatchingExceptions {
+            ensureAllowedSourceUri(uri)
             val resolvedMimeType = mimeType.ensureDefaultSubtype()
             val result = when {
                 resolvedMimeType == MimeTypes.Svg -> processSvgImage(uri, resolvedMimeType)
@@ -107,6 +108,28 @@ class AndroidMediaPreProcessor(
         }
     }.mapFailure { MediaPreProcessor.Failure(it) }
 
+    private fun ensureAllowedSourceUri(uri: Uri) {
+        if (uri.scheme == android.content.ContentResolver.SCHEME_FILE) {
+            val path = uri.path ?: throw SecurityException("Invalid file URI")
+            val targetCanonical = File(path).canonicalPath
+            val dataCanonical = File(context.applicationInfo.dataDir).canonicalPath
+            val cacheCanonical = context.cacheDir.canonicalPath
+            val logsCanonical = File(context.cacheDir, "logs").canonicalPath
+            val inDataDir = targetCanonical == dataCanonical || targetCanonical.startsWith("$dataCanonical${File.separator}")
+            val inCacheDir = targetCanonical == cacheCanonical || targetCanonical.startsWith("$cacheCanonical${File.separator}")
+            val inLogsDir = targetCanonical == logsCanonical || targetCanonical.startsWith("$logsCanonical${File.separator}")
+            if (inLogsDir || (inDataDir && !inCacheDir)) {
+                throw SecurityException("Rejected access to internal application file")
+            }
+        } else if (uri.scheme == android.content.ContentResolver.SCHEME_CONTENT) {
+            val authority = uri.authority.orEmpty()
+            val ownPrefix = "${context.packageName}."
+            if (authority.startsWith(ownPrefix) && authority != "${context.packageName}.fileprovider") {
+                throw SecurityException("Rejected access to internal content provider")
+            }
+        }
+    }
+
     override fun cleanUp() {
         Timber.d("Cleaning up temporary media files")
 
@@ -127,8 +150,8 @@ class AndroidMediaPreProcessor(
                 }
             }
         }
-        // Clear temporary files created by this pre-processor in the separate uploads directory
-        baseTmpFileDir.listFiles()?.onEach { it.delete() }
+        // Clear temporary files and per-upload subdirectories created by this pre-processor
+        baseTmpFileDir.listFiles()?.onEach { it.deleteRecursively() }
     }
 
     private suspend fun processFile(uri: Uri, mimeType: String): MediaUploadInfo {
@@ -145,10 +168,13 @@ class AndroidMediaPreProcessor(
 
     private fun MediaUploadInfo.postProcess(uri: Uri): MediaUploadInfo {
         Timber.d("Finished processing, post-processing ${uri.path.orEmpty().hash()}")
-        val name = context.getFileName(uri) ?: return this
-        val renamedFile = File(context.cacheDir, name).also {
-            file.safeRenameTo(it)
+        val name = io.element.android.libraries.androidutils.file.sanitizeSingleFileName(context.getFileName(uri)) ?: return this
+        val uploadDir = File(baseTmpFileDir, UUID.randomUUID().toString()).apply { mkdirs() }
+        val renamedFile = File(uploadDir, name)
+        check(renamedFile.canonicalFile.parentFile == uploadDir.canonicalFile) {
+            "Rejected unsafe upload filename"
         }
+        file.safeRenameTo(renamedFile)
         return when (this) {
             is MediaUploadInfo.AnyFile -> copy(file = renamedFile)
             is MediaUploadInfo.Audio -> copy(file = renamedFile)

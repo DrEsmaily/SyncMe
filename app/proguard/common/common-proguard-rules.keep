@@ -75,5 +75,16 @@
 # Keep Metro classes
 -keep,allowoptimization,allowshrinking class dev.zacsweers.metro.** { *; }
 
-# Rustls Platform Verifier
--keep, includedescriptorclasses class org.rustls.platformverifier.** { *; }
+# Rustls Platform Verifier (exact JNI and reflective entrypoints only)
+-keep class org.rustls.platformverifier.CertificateVerifier
+-keepclassmembers class org.rustls.platformverifier.CertificateVerifier {
+    private static org.rustls.platformverifier.VerificationResult verifyCertificateChain(android.content.Context, java.lang.String, java.lang.String, java.lang.String[], byte[], long, byte[][]);
+}
+-keep class org.rustls.platformverifier.VerificationResult { *; }
+-keep class org.rustls.platformverifier.StatusCode { *; }
+-keepclassmembers class org.rustls.platformverifier.CompositeX509TrustManager {
+    public java.util.List checkServerTrusted(java.security.cert.X509Certificate[], java.lang.String, java.lang.String);
+}
+-keepclassmembers class org.rustls.platformverifier.PlatformX509TrustManagerAdapter {
+    public java.util.List checkServerTrusted(java.security.cert.X509Certificate[], java.lang.String, java.lang.String);
+}

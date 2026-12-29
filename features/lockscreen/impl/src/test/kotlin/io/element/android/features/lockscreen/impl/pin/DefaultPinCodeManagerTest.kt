@@ -46,6 +46,18 @@ class DefaultPinCodeManagerTest {
         pinCodeManager.createPinCode("1234")
         assertThat(pinCodeManager.verifyPinCode("1235")).isFalse()
     }
+
+    @Test
+    fun `given zero remaining attempts verifyPinCode fails closed even with correct pin`() = runTest {
+        val store = InMemoryLockScreenStore()
+        val pinCodeManager = createDefaultPinCodeManager(lockScreenStore = store)
+        pinCodeManager.createPinCode("1234")
+        repeat(pinCodeManager.getRemainingPinCodeAttemptsNumber()) {
+            assertThat(pinCodeManager.verifyPinCode("0000")).isFalse()
+        }
+        assertThat(pinCodeManager.getRemainingPinCodeAttemptsNumber()).isEqualTo(0)
+        assertThat(pinCodeManager.verifyPinCode("1234")).isFalse()
+    }
 }
 
 fun createDefaultPinCodeManager(

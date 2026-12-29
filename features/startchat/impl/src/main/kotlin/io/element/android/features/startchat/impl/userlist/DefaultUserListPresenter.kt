@@ -90,10 +90,12 @@ class DefaultUserListPresenter(
 
         val trackedUsers = buildSet {
             recentDirectRooms.forEach { add(it.matrixUser.userId) }
-            (searchResults as? SearchBarResultState.Results)?.results.orEmpty()
-                .filterNot { it.isUnresolved }
-                .take(24)
-                .forEach { add(it.matrixUser.userId) }
+            if (isSearchActive && searchQuery.isNotBlank()) {
+                (searchResults as? SearchBarResultState.Results)?.results.orEmpty()
+                    .filterNot { it.isUnresolved }
+                    .take(24)
+                    .forEach { add(it.matrixUser.userId) }
+            }
         }
         val presenceStates = matrixClient.observePresence(
             users = trackedUsers,

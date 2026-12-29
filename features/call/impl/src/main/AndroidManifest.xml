@@ -31,10 +31,11 @@
         <activity
             android:name=".ui.ElementCallActivity"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|uiMode"
+            android:exported="false"
             android:label="@string/element_call"
             android:launchMode="singleTask"
             android:supportsPictureInPicture="true"
-            android:taskAffinity="io.element.android.features.call" />
+            android:taskAffinity="${applicationId}.call" />
 
         <activity
             android:name=".ui.IncomingCallActivity"
@@ -42,7 +43,7 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTask"
-            android:taskAffinity="io.element.android.features.call" />
+            android:taskAffinity="${applicationId}.call" />
 
         <service
             android:name=".services.CallForegroundService"

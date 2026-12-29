@@ -51,7 +51,17 @@ class CustomCaRepository(
         }
     }
 
-    internal fun currentSnapshot(): CustomTrustSnapshot? = activeSnapshot
+    internal fun currentSnapshot(nowMillis: Long = System.currentTimeMillis()): CustomTrustSnapshot? {
+        val current = activeSnapshot ?: return null
+        if (nowMillis <= current.earliestNotAfterMillis) return current
+        synchronized(lock) {
+            val locked = activeSnapshot ?: return null
+            if (nowMillis <= locked.earliestNotAfterMillis) return locked
+            applySnapshotLocked(mutableConfig.value, nowMillis)
+            notifyTrustChanged()
+            return activeSnapshot
+        }
+    }
 
     fun compositeTrustManager(): CompositeX509TrustManager = trustManager
 
@@ -81,6 +91,10 @@ class CustomCaRepository(
     ): CustomCaImportSummary = synchronized(lock) {
         val parsed = CustomCaParser.parseAndValidate(rawBytes, nowMillis)
         val current = mutableConfig.value
+        val existingValid = current.certificates.filter {
+            !it.isExpiredAt(nowMillis) && !it.isNotYetValidAt(nowMillis)
+        }
+        CustomCaParser.verifyMatchingIssuers(parsed, existingValid + parsed)
         val existingByFp = current.certificates.associateBy { it.sha256Fingerprint }.toMutableMap()
         val newlyImported = ArrayList<CustomCaCertificate>(parsed.size)
         var duplicateCount = 0
@@ -234,6 +248,7 @@ class CustomCaRepository(
             trustManager = tm,
             extensions = extensions,
             acceptedIssuers = certs.map { it.x509Certificate }.toTypedArray(),
+            earliestNotAfterMillis = certs.minOf { it.notAfterMillis },
         )
     } catch (e: Exception) {
         Timber.tag(TAG).e(e, "Failed to build custom CA trust snapshot; failing closed")
@@ -346,8 +361,8 @@ object CustomCaStore {
         connectionEvictors.add(evictor)
     }
 
-    internal fun currentTrustManagerExtensions(): X509TrustManagerExtensions? =
-        repository?.currentSnapshot()?.extensions
+    internal fun currentTrustManagerExtensions(nowMillis: Long = System.currentTimeMillis()): X509TrustManagerExtensions? =
+        repository?.currentSnapshot(nowMillis)?.extensions
 
     fun setEnabled(enabled: Boolean): CustomCaConfig {
         val repo = requireNotNull(repository) { "CustomCaStore must be initialized before changing settings." }

@@ -90,7 +90,7 @@ class UserProfilePresenter(
         val coroutineScope = rememberCoroutineScope()
         val isCurrentUser = remember { client.isMe(userId) }
         val presence = client.observePresence(
-            users = setOf(userId),
+            users = if (isCurrentUser) emptySet() else setOf(userId),
             priority = io.element.android.libraries.matrix.api.user.PresencePriority.HIGH,
         )[userId] ?: UserPresence.Unknown
         var confirmationDialog by remember { mutableStateOf<ConfirmationDialog?>(null) }
