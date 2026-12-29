@@ -11,7 +11,7 @@ app/src/main/res/xml/network_security_config.xml.
 
 The rustls-platform-verifier AAR ships a network_security_config.xml allowing cleartext traffic
 to the domains used by certificate authorities to publish their CRLs. Since the app has its own
-network security config, those domains are merged into a copy of network_security_config_element.xml.
+network security config, those domains are merged into a copy of tools/dependencies/network_security_config_element.xml.
 
 Usage: ./tools/dependencies/update_rustls_platform_verifier.py <version>
 """
@@ -27,7 +27,7 @@ import zipfile
 ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 LIBS_VERSIONS_TOML = os.path.join(ROOT_DIR, "gradle", "libs.versions.toml")
 XML_DIR = os.path.join(ROOT_DIR, "app", "src", "main", "res", "xml")
-SOURCE_CONFIG = os.path.join(XML_DIR, "network_security_config_element.xml")
+SOURCE_CONFIG = os.path.join(os.path.dirname(__file__), "network_security_config_element.xml")
 TARGET_CONFIG = os.path.join(XML_DIR, "network_security_config.xml")
 
 AAR_URL = (

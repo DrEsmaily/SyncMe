@@ -75,8 +75,11 @@ class LockScreenSettingsPresenterTest {
             biometricAuthenticatorManager = fakeBiometricAuthenticatorManager
         )
         presenter.test {
-            skipItems(1)
-            assertThat(awaitItem().showToggleBiometric).isTrue()
+            consumeItemsUntilPredicate { state ->
+                state.showRemovePinOption
+            }.last().also { state ->
+                assertThat(state.showToggleBiometric).isTrue()
+            }
         }
     }
 
@@ -91,11 +94,14 @@ class LockScreenSettingsPresenterTest {
             biometricAuthenticatorManager = fakeBiometricAuthenticatorManager
         )
         presenter.test {
-            skipItems(1)
-            awaitItem().also { state ->
+            consumeItemsUntilPredicate { state ->
+                state.showRemovePinOption
+            }.last().also { state ->
                 state.eventSink(LockScreenSettingsEvent.ToggleBiometricAllowed)
             }
-            awaitItem().also { state ->
+            consumeItemsUntilPredicate { state ->
+                state.isBiometricEnabled
+            }.last().also { state ->
                 assertThat(state.isBiometricEnabled).isTrue()
             }
         }
@@ -112,8 +118,9 @@ class LockScreenSettingsPresenterTest {
             biometricAuthenticatorManager = fakeBiometricAuthenticatorManager
         )
         presenter.test {
-            skipItems(1)
-            awaitItem().also { state ->
+            consumeItemsUntilPredicate { state ->
+                state.showRemovePinOption
+            }.last().also { state ->
                 state.eventSink(LockScreenSettingsEvent.ToggleBiometricAllowed)
             }
         }
@@ -134,12 +141,15 @@ class LockScreenSettingsPresenterTest {
         lockScreenStore.setIsBiometricUnlockAllowed(true)
 
         presenter.test {
-            skipItems(1)
-            awaitItem().also { state ->
+            consumeItemsUntilPredicate { state ->
+                state.showRemovePinOption && state.isBiometricEnabled
+            }.last().also { state ->
                 assertThat(state.isBiometricEnabled).isTrue()
                 state.eventSink(LockScreenSettingsEvent.ToggleBiometricAllowed)
             }
-            awaitItem().also { state ->
+            consumeItemsUntilPredicate { state ->
+                !state.isBiometricEnabled
+            }.last().also { state ->
                 assertThat(state.isBiometricEnabled).isFalse()
             }
         }
