@@ -7,19 +7,17 @@
 
 package io.element.android.features.share.impl
 
-import android.content.ComponentName
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.content.pm.ResolveInfo
 import android.net.Uri
+import android.os.Build
 import androidx.core.content.IntentCompat
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesBinding
 import io.element.android.features.share.api.ShareIntentData
 import io.element.android.features.share.api.ShareIntentHandler
 import io.element.android.features.share.api.UriToShare
-import io.element.android.libraries.androidutils.compat.queryIntentActivitiesCompat
 import io.element.android.libraries.core.mimetype.MimeTypes
 import io.element.android.libraries.core.mimetype.MimeTypes.isMimeTypeAny
 import io.element.android.libraries.core.mimetype.MimeTypes.isMimeTypeApplication
@@ -29,6 +27,7 @@ import io.element.android.libraries.core.mimetype.MimeTypes.isMimeTypeImage
 import io.element.android.libraries.core.mimetype.MimeTypes.isMimeTypeText
 import io.element.android.libraries.core.mimetype.MimeTypes.isMimeTypeVideo
 import io.element.android.libraries.di.annotations.ApplicationContext
+import java.io.File
 import timber.log.Timber
 
 @ContributesBinding(AppScope::class)
@@ -81,30 +80,52 @@ class DefaultShareIntentHandler(
             IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
                 ?.let { uriList.addAll(it) }
         }
-        val resInfoList: List<ResolveInfo> = context.packageManager.queryIntentActivitiesCompat(intent, PackageManager.MATCH_DEFAULT_ONLY)
-        uriList.forEach { uri ->
-            resInfoList.forEach resolve@{ resolveInfo ->
-                val packageName: String = resolveInfo.activityInfo.packageName
-                // Replace implicit intent by an explicit to fix crash on some devices like Xiaomi.
-                // see https://juejin.cn/post/7031736325422186510
-                try {
-                    context.grantUriPermission(packageName, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                } catch (e: Exception) {
-                    Timber.w(e, "Unable to grant Uri permission")
-                    return@resolve
+        return uriList
+            .filter { uri ->
+                val allowed = isSafeIncomingShareUri(uri)
+                if (!allowed) {
+                    Timber.w("Rejected unsafe incoming share URI with scheme=%s", uri.scheme)
                 }
-                intent.action = null
-                intent.component = ComponentName(packageName, resolveInfo.activityInfo.name)
+                allowed
+            }
+            .map { uri ->
+                // The value in fallbackMimeType can be wrong, especially if several uris were received
+                // in the same intent (i.e. 'image/*'). We need to check the mime type of each uri.
+                val mimeType = context.contentResolver.getType(uri) ?: fallbackMimeType
+                UriToShare(
+                    uri = uri,
+                    mimeType = mimeType,
+                )
+            }
+    }
+
+    private fun isSafeIncomingShareUri(uri: Uri): Boolean = when (uri.scheme) {
+        ContentResolver.SCHEME_CONTENT -> {
+            val authority = uri.authority ?: return false
+            val pkg = context.packageName
+            when {
+                authority == "$pkg.fileprovider" -> {
+                    val path = uri.path ?: return false
+                    path.startsWith("/cache/temp/media/") &&
+                        !path.contains('\\') &&
+                        path.split('/').none { it == ".." || it == "." }
+                }
+                authority == pkg || authority.startsWith("$pkg.") -> false
+                else -> true
             }
         }
-        return uriList.map { uri ->
-            // The value in fallbackMimeType can be wrong, especially if several uris were received
-            // in the same intent (i.e. 'image/*'). We need to check the mime type of each uri.
-            val mimeType = context.contentResolver.getType(uri) ?: fallbackMimeType
-            UriToShare(
-                uri = uri,
-                mimeType = mimeType,
-            )
+        ContentResolver.SCHEME_FILE -> {
+            val rawPath = uri.path ?: return false
+            val canonical = runCatching { File(rawPath).canonicalPath }.getOrNull() ?: return false
+            val blockedRoots = buildList {
+                context.applicationInfo.dataDir?.let { add(File(it).canonicalPath) }
+                context.filesDir.parentFile?.let { add(it.canonicalPath) }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    context.createDeviceProtectedStorageContext().dataDir?.let { add(it.canonicalPath) }
+                }
+            }.distinct()
+            blockedRoots.none { root -> canonical == root || canonical.startsWith("$root${File.separator}") }
         }
+        else -> false
     }
 }

@@ -243,15 +243,24 @@ class MainActivity : NodeActivity() {
 
     override fun onStart() {
         super.onStart()
-        SyncMeAppVisibility.onActivityStarted(this)
         StartupTrace.mark("presence_app_foreground")
     }
 
     override fun onStop() {
-        SyncMeAppVisibility.onActivityStopped(this)
         StartupTrace.mark("presence_app_background")
         StartupTrace.mark("activity_onStop")
         super.onStop()
+    }
+
+    private fun copySensitiveDiagnosticClip(label: String, text: String) {
+        val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE)
+            as android.content.ClipboardManager
+        val clip = ClipData.newPlainText(label, text).apply {
+            description.extras = android.os.PersistableBundle().apply {
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
+            }
+        }
+        clipboard.setPrimaryClip(clip)
     }
 
     /**
@@ -280,9 +289,7 @@ class MainActivity : NodeActivity() {
                 .setTitle("SyncMe SSL / TLS audit")
                 .setView(scroll)
                 .setPositiveButton("Copy All") { _, _ ->
-                    val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                        as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("SyncMe TLS audit", report))
+                    copySensitiveDiagnosticClip("SyncMe TLS audit", report)
                     Toast.makeText(this@MainActivity, "TLS audit copied", Toast.LENGTH_SHORT).show()
                 }
                 .setNeutralButton("Clear TLS Logs") { _, _ ->
@@ -325,8 +332,7 @@ class MainActivity : NodeActivity() {
                 .setTitle("SyncMe decryption diagnostics")
                 .setView(scroll)
                 .setPositiveButton("Copy All") { _, _ ->
-                    val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("SyncMe decryption diagnostics", report))
+                    copySensitiveDiagnosticClip("SyncMe decryption diagnostics", report)
                     Toast.makeText(this@MainActivity, "Decryption diagnostics copied", Toast.LENGTH_SHORT).show()
                 }
                 .setNeutralButton("Clear") { _, _ ->
@@ -372,9 +378,7 @@ class MainActivity : NodeActivity() {
                 .setTitle("SyncMe startup diagnostics")
                 .setView(scroll)
                 .setPositiveButton("Copy All") { _, _ ->
-                    val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE)
-                        as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("SyncMe diagnostics", report))
+                    copySensitiveDiagnosticClip("SyncMe diagnostics", report)
                     Toast.makeText(this@MainActivity, "Diagnostics copied", Toast.LENGTH_SHORT).show()
                 }
                 .setNeutralButton("Clear Logs") { _, _ ->

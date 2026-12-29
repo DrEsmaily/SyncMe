@@ -148,6 +148,49 @@ class ResumableUpdateDownloadTest {
         assertThat(downloader.file(mirrorRelease).exists()).isFalse()
     }
 
+    @Test
+    fun `custom CA socket factory is scoped strictly to custom update hosts and never GitHub CDNs`() {
+        assertThat(
+            shouldUseCustomCaForUpdaterUrl(
+                url = "https://updates.private.example/latest.json",
+                customMetadataUrl = "https://updates.private.example/latest.json",
+                customApkPrefix = "",
+            ),
+        ).isTrue()
+        assertThat(
+            shouldUseCustomCaForUpdaterUrl(
+                url = "https://objects.githubusercontent.com/assets/SyncMe.apk",
+                customMetadataUrl = "https://updates.private.example/latest.json",
+                customApkPrefix = "https://updates.private.example/releases/",
+            ),
+        ).isFalse()
+        assertThat(
+            shouldUseCustomCaForUpdaterUrl(
+                url = "https://github.com/DrEsmaily/SyncMe/releases/download/v1.5.9/SyncMe.apk",
+                customMetadataUrl = "https://updates.private.example/latest.json",
+                customApkPrefix = "",
+            ),
+        ).isFalse()
+        assertThat(
+            shouldUseCustomCaForUpdaterUrl(
+                url = "https://api.github.com/repos/DrEsmaily/SyncMe/releases/latest",
+                customMetadataUrl = "https://updates.private.example/latest.json",
+                customApkPrefix = "",
+            ),
+        ).isFalse()
+    }
+
+    @Test
+    fun `importCompletedDownload stages exact APK bytes internally and rejects size mismatch`() = runTest {
+        val external = temporary.newFile().apply { writeBytes(bytes) }
+        val downloader = ResumableUpdateDownload(temporary.newFolder())
+        val staged = downloader.importCompletedDownload(release, external)
+        assertThat(staged.readBytes()).isEqualTo(bytes)
+
+        val oversized = temporary.newFile().apply { writeBytes(bytes + byteArrayOf(0)) }
+        expectFailure { downloader.importCompletedDownload(release, oversized) }
+    }
+
     private suspend fun expectFailure(block: suspend () -> Unit) {
         var failed = false
         try { block() } catch (_: IOException) { failed = true }

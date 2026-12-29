@@ -234,6 +234,71 @@ class DefaultMediaSenderTest : RobolectricTest() {
         assertThat(timeline.closeCounter).isEqualTo(0)
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `concurrent uploads do not cancel each other when one fails`() = runTest(StandardTestDispatcher()) {
+        val gateB = kotlinx.coroutines.CompletableDeferred<Result<Unit>>()
+        var cancelledA = 0
+        var cancelledB = 0
+        val handlerA = object : io.element.android.libraries.matrix.api.media.MediaUploadHandler {
+            override suspend fun await(): Result<Unit> = Result.failure(java.io.IOException("A failed"))
+            override fun cancel() { cancelledA++ }
+        }
+        val handlerB = object : io.element.android.libraries.matrix.api.media.MediaUploadHandler {
+            override suspend fun await(): Result<Unit> = gateB.await()
+            override fun cancel() { cancelledB++ }
+        }
+        val timeline = FakeTimeline().apply {
+            sendFileLambda = { file, _, _, _, _ ->
+                if (file.name == "a") Result.success(handlerA) else Result.success(handlerB)
+            }
+        }
+        val sender = createDefaultMediaSender(room = FakeJoinedRoom(liveTimeline = timeline))
+        val infoA = io.element.android.libraries.mediaupload.api.MediaUploadInfo.AnyFile(File("a"), FileInfo(mimetype = MimeTypes.Jpeg, size = 1, thumbnailInfo = null, thumbnailSource = null))
+        val infoB = infoA.copy(file = File("b"))
+
+        val jobB = launch { sender.sendPreProcessedMedia(infoB, null, null, null) }
+        testScheduler.advanceTimeBy(1_000L)
+        testScheduler.runCurrent()
+        assertThat(sender.hasOngoingMediaUploads).isTrue()
+
+        val resultA = sender.sendPreProcessedMedia(infoA, null, null, null)
+        assertThat(resultA.isFailure).isTrue()
+        assertThat(cancelledA).isEqualTo(1)
+        assertThat(cancelledB).isEqualTo(0)
+        assertThat(sender.hasOngoingMediaUploads).isTrue()
+
+        gateB.complete(Result.success(Unit))
+        jobB.join()
+        assertThat(sender.hasOngoingMediaUploads).isFalse()
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `cancelling gallery upload cancels its native upload handler`() = runTest(StandardTestDispatcher()) {
+        val never = kotlinx.coroutines.CompletableDeferred<Result<Unit>>()
+        var cancelled = 0
+        val handler = object : io.element.android.libraries.matrix.api.media.MediaUploadHandler {
+            override suspend fun await(): Result<Unit> = never.await()
+            override fun cancel() { cancelled++ }
+        }
+        val timeline = FakeTimeline().apply {
+            sendGalleryLambda = { _, _, _, _ -> Result.success(handler) }
+        }
+        val sender = createDefaultMediaSender(room = FakeJoinedRoom(liveTimeline = timeline))
+        val info = io.element.android.libraries.mediaupload.api.MediaUploadInfo.AnyFile(File("a"), FileInfo(mimetype = MimeTypes.Jpeg, size = 1, thumbnailInfo = null, thumbnailSource = null))
+
+        val job = launch { sender.sendGallery(listOf(info, info.copy(file = File("b"))), null, null, null) }
+        testScheduler.advanceTimeBy(1_000L)
+        testScheduler.runCurrent()
+        assertThat(sender.hasOngoingMediaUploads).isTrue()
+
+        job.cancel()
+        testScheduler.runCurrent()
+        assertThat(cancelled).isEqualTo(1)
+        assertThat(sender.hasOngoingMediaUploads).isFalse()
+    }
+
     private fun createDefaultMediaSender(
         preProcessor: MediaPreProcessor = FakeMediaPreProcessor(),
         room: JoinedRoom = FakeJoinedRoom(),

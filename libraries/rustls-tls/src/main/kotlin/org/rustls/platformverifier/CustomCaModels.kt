@@ -89,5 +89,8 @@ sealed class CustomCaImportException(message: String, cause: Throwable? = null) 
     class InvalidSelfSignature(val subject: String, cause: Throwable? = null) :
         CustomCaImportException("Root CA certificate \"$subject\" failed self-signature verification.", cause)
 
+    class InvalidIssuerSignature(val subject: String, cause: Throwable? = null) :
+        CustomCaImportException("CA certificate \"$subject\" failed signature verification against its matching issuer.", cause)
+
     class TooManyCertificates : CustomCaImportException("Bundle exceeds the maximum number of CA certificates.")
 }

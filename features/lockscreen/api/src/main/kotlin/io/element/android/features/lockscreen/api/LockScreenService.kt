@@ -48,15 +48,14 @@ fun LockScreenService.handleSecureFlag(activity: ComponentActivity) {
         .onEach { isPinSetup ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 activity.setRecentsScreenshotEnabled(!isPinSetup)
+            }
+            if (isPinSetup) {
+                activity.window.setFlags(
+                    WindowManager.LayoutParams.FLAG_SECURE,
+                    WindowManager.LayoutParams.FLAG_SECURE
+                )
             } else {
-                if (isPinSetup) {
-                    activity.window.setFlags(
-                        WindowManager.LayoutParams.FLAG_SECURE,
-                        WindowManager.LayoutParams.FLAG_SECURE
-                    )
-                } else {
-                    activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                }
+                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }
         }
         .launchIn(activity.lifecycleScope)

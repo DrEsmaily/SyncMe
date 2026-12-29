@@ -116,10 +116,25 @@ class UpdateReleaseTest : RobolectricTest() {
             "https://example.org/SyncMe.apk",
             "$sampleUrl?alternate=true",
             "${GITHUB_RELEASE_DOWNLOAD_PREFIX}../other/SyncMe.apk",
+            "${GITHUB_RELEASE_DOWNLOAD_PREFIX}%2e%2e/%2e%2e/other/repo/SyncMe.apk",
+            "https://github.com@evil.org/DrEsmaily/SyncMe/releases/download/v1.5.5/SyncMe.apk",
         ).forEach { url ->
             assertThrows(IllegalArgumentException::class.java) {
                 UpdateRelease.parse(directManifest().put("url", url).toString())
             }
+        }
+        // Prefix without trailing slash must not allow authority confusion.
+        assertThrows(IllegalArgumentException::class.java) {
+            requireAllowedDownloadUrl(
+                url = "https://updates.example.com.attacker.tld/SyncMe.apk",
+                allowedPrefix = "https://updates.example.com",
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            requireAllowedDownloadUrl(
+                url = "https://updates.example.com@attacker.tld/SyncMe.apk",
+                allowedPrefix = "https://updates.example.com",
+            )
         }
     }
 
@@ -141,6 +156,13 @@ class UpdateReleaseTest : RobolectricTest() {
     fun `newer package signed by the installed signer is accepted with or without predeclared versionCode`() {
         requireCompatibleUpdate(info(2), info(1), 2L)
         requireCompatibleUpdate(info(2), info(1), null)
+        val expectedPin = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(Signature("001122").toByteArray())
+            .joinToString("") { "%02x".format(java.util.Locale.ROOT, it) }
+        requireCompatibleUpdate(info(2), info(1), 2L, pinnedSigningCertSha256 = expectedPin)
+        assertThrows(IllegalArgumentException::class.java) {
+            requireCompatibleUpdate(info(2), info(1), 2L, pinnedSigningCertSha256 = OFFICIAL_SYNCME_SIGNING_CERT_SHA256)
+        }
     }
 
     @Test

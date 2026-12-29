@@ -1,0 +1,1 @@
+Security hardening across TLS, updater, incoming shares, WebView calls, logging, lock screen, and diagnostics. Fixes Custom CA runtime expiry, forged intermediate bundle checks, HTTP 429 presence handling, concurrent media uploads, temp-file leaks, Close Group checks, multi-account tag isolation, and CI workflows.

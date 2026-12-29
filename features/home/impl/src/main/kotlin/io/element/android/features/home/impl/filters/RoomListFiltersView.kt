@@ -42,6 +42,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
@@ -226,7 +228,9 @@ fun RoomListFiltersView(
             onClearChats = { state.eventSink(RoomListFiltersEvent.ClearCustomTagChats(it)) },
             onDelete = { state.eventSink(RoomListFiltersEvent.DeleteCustomTag(it)) },
             onOpen = { id ->
-                state.eventSink(RoomListFiltersEvent.SelectCustomTag(id))
+                if (id !in state.activeCustomTagIds) {
+                    state.eventSink(RoomListFiltersEvent.SelectCustomTag(id))
+                }
                 showTagManager = false
             },
         )
@@ -261,8 +265,14 @@ private fun SyncMeTagManager(
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Surface(color = ElementTheme.colors.bgCanvasDefault, modifier = Modifier.fillMaxSize()) {
-            Column(modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp, vertical = 26.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .safeDrawingPadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 26.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = {
                         if (page == "manage") onDismiss() else {
@@ -309,7 +319,7 @@ private fun SyncMeTagManager(
                             })
                         }
                         if (tags.isEmpty()) Text(stringResource(CommonStrings.syncme_tags_empty))
-                        Spacer(Modifier.weight(1f))
+                        Spacer(Modifier.height(12.dp))
                         Button(
                             onClick = { draft = ""; page = "create" },
                             enabled = remaining > 0,
@@ -339,12 +349,12 @@ private fun SyncMeTagManager(
                         Text("$draftCodePoints/$maxLength", color = ElementTheme.colors.textSecondary)
                         Text(stringResource(CommonStrings.syncme_tags_preview))
                         TagManagerRow(
-                            DEFAULT_CUSTOM_ROOM_TAG_ICON,
+                            if (page == "rename") (selected?.icon ?: DEFAULT_CUSTOM_ROOM_TAG_ICON) else DEFAULT_CUSTOM_ROOM_TAG_ICON,
                             draft.ifBlank { stringResource(CommonStrings.syncme_tags_name_label) },
                             "",
                             {},
                         )
-                        Spacer(Modifier.weight(1f))
+                        Spacer(Modifier.height(12.dp))
                         Button(
                             onClick = {
                                 if (page == "rename") {
@@ -401,7 +411,7 @@ private fun SyncMeTagManager(
                             )
                             TagManagerRow("✕", stringResource(CommonStrings.syncme_tags_delete_action), "", { confirmDelete = true })
                             if (confirmDelete) {
-                                Spacer(Modifier.weight(1f))
+                                Spacer(Modifier.height(12.dp))
                                 Text(stringResource(CommonStrings.syncme_tags_delete_confirm_title), style = MaterialTheme.typography.titleLarge)
                                 Text(stringResource(CommonStrings.syncme_tags_delete_confirm_body))
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -17,8 +17,11 @@ import java.security.cert.PKIXBuilderParameters
 import java.security.cert.PKIXCertPathBuilderResult
 import java.security.cert.X509CertSelector
 import java.security.cert.X509Certificate
+import javax.net.ssl.SSLEngine
+import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509ExtendedTrustManager
 import javax.net.ssl.X509TrustManager
 
 /**
@@ -28,6 +31,7 @@ internal class CustomTrustSnapshot(
     val trustManager: X509TrustManager,
     val extensions: X509TrustManagerExtensions,
     val acceptedIssuers: Array<X509Certificate>,
+    val earliestNotAfterMillis: Long,
 )
 
 /**
@@ -70,11 +74,15 @@ internal class PlatformX509TrustManagerAdapter(
             val result = CertPathBuilder.getInstance("PKIX").build(params)
             val pathCerts = result.certPath.certificates.map { it as X509Certificate }
             val anchorCert = (result as? PKIXCertPathBuilderResult)?.trustAnchor?.trustedCert
-            if (anchorCert != null && pathCerts.none { it.encoded.contentEquals(anchorCert.encoded) }) {
+            val fullChain = if (anchorCert != null && pathCerts.none { it.encoded.contentEquals(anchorCert.encoded) }) {
                 pathCerts + anchorCert
             } else {
                 pathCerts
             }
+            for (cert in fullChain) {
+                cert.checkValidity()
+            }
+            fullChain
         } catch (e: CertPathBuilderException) {
             throw CertificateException("Failed to build certificate path to custom trust anchor", e)
         }
@@ -101,13 +109,13 @@ internal fun createTrustManagerExtensions(
 }
 
 /**
- * Delegating [X509TrustManager] that validates against system CAs first and only consults
+ * Delegating [X509ExtendedTrustManager] that validates against system CAs first and only consults
  * the currently active custom CA snapshot when system validation rejects the chain.
  */
 @SuppressLint("CustomX509TrustManager")
 class CompositeX509TrustManager internal constructor(
     private val customSnapshotProvider: () -> CustomTrustSnapshot?,
-) : X509TrustManager {
+) : X509ExtendedTrustManager() {
     private val systemTrustManager: X509TrustManager = checkNotNull(createPlatformTrustManager(null)) {
         "System X509TrustManager unavailable"
     }
@@ -118,6 +126,24 @@ class CompositeX509TrustManager internal constructor(
         systemTrustManager.checkClientTrusted(chain, authType)
     }
 
+    override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket) {
+        val extended = systemTrustManager as? X509ExtendedTrustManager
+        if (extended != null) {
+            extended.checkClientTrusted(chain, authType, socket)
+        } else {
+            systemTrustManager.checkClientTrusted(chain, authType)
+        }
+    }
+
+    override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String, engine: SSLEngine) {
+        val extended = systemTrustManager as? X509ExtendedTrustManager
+        if (extended != null) {
+            extended.checkClientTrusted(chain, authType, engine)
+        } else {
+            systemTrustManager.checkClientTrusted(chain, authType)
+        }
+    }
+
     override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
         try {
             systemTrustManager.checkServerTrusted(chain, authType)
@@ -125,7 +151,66 @@ class CompositeX509TrustManager internal constructor(
             val custom = customSnapshotProvider() ?: throw systemError
             // Validate via the 3-arg extensions helper so RSA and ECDSA roots work identically
             // across Android Conscrypt and JVM providers.
-            custom.extensions.checkServerTrusted(chain, authType, "")
+            val verified: List<X509Certificate>? = custom.extensions.checkServerTrusted(chain, authType, "")
+            if (verified != null) {
+                verifyChainValidity(verified)
+            } else {
+                custom.trustManager.checkServerTrusted(chain, authType)
+                verifyChainValidity(chain.asList())
+            }
+        }
+    }
+
+    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket) {
+        try {
+            val extended = systemTrustManager as? X509ExtendedTrustManager
+            if (extended != null) {
+                extended.checkServerTrusted(chain, authType, socket)
+            } else {
+                systemTrustManager.checkServerTrusted(chain, authType)
+            }
+        } catch (systemError: CertificateException) {
+            val custom = customSnapshotProvider() ?: throw systemError
+            val peerHost = (socket as? SSLSocket)?.handshakeSession?.peerHost
+                ?: socket.inetAddress?.hostName.orEmpty()
+            val verified: List<X509Certificate>? = custom.extensions.checkServerTrusted(chain, authType, peerHost)
+            if (verified != null) {
+                verifyChainValidity(verified)
+            } else {
+                val customExtended = custom.trustManager as? X509ExtendedTrustManager
+                if (customExtended != null) {
+                    customExtended.checkServerTrusted(chain, authType, socket)
+                } else {
+                    custom.trustManager.checkServerTrusted(chain, authType)
+                }
+                verifyChainValidity(chain.asList())
+            }
+        }
+    }
+
+    override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, engine: SSLEngine) {
+        try {
+            val extended = systemTrustManager as? X509ExtendedTrustManager
+            if (extended != null) {
+                extended.checkServerTrusted(chain, authType, engine)
+            } else {
+                systemTrustManager.checkServerTrusted(chain, authType)
+            }
+        } catch (systemError: CertificateException) {
+            val custom = customSnapshotProvider() ?: throw systemError
+            val peerHost = engine.handshakeSession?.peerHost ?: engine.peerHost.orEmpty()
+            val verified: List<X509Certificate>? = custom.extensions.checkServerTrusted(chain, authType, peerHost)
+            if (verified != null) {
+                verifyChainValidity(verified)
+            } else {
+                val customExtended = custom.trustManager as? X509ExtendedTrustManager
+                if (customExtended != null) {
+                    customExtended.checkServerTrusted(chain, authType, engine)
+                } else {
+                    custom.trustManager.checkServerTrusted(chain, authType)
+                }
+                verifyChainValidity(chain.asList())
+            }
         }
     }
 
@@ -140,7 +225,15 @@ class CompositeX509TrustManager internal constructor(
             systemExtensions.checkServerTrusted(chain, authType, host)
         } catch (systemError: CertificateException) {
             val custom = customSnapshotProvider() ?: throw systemError
-            custom.extensions.checkServerTrusted(chain, authType, host)
+            val verified: List<X509Certificate>? = custom.extensions.checkServerTrusted(chain, authType, host)
+            if (verified != null) {
+                verifyChainValidity(verified)
+                verified
+            } else {
+                custom.trustManager.checkServerTrusted(chain, authType)
+                verifyChainValidity(chain.asList())
+                chain.toList()
+            }
         }
     }
 
@@ -148,6 +241,12 @@ class CompositeX509TrustManager internal constructor(
         val systemIssuers = systemTrustManager.acceptedIssuers
         val customIssuers = customSnapshotProvider()?.acceptedIssuers ?: return systemIssuers
         return systemIssuers + customIssuers
+    }
+
+    private fun verifyChainValidity(chain: List<X509Certificate>) {
+        for (cert in chain) {
+            cert.checkValidity()
+        }
     }
 }
 

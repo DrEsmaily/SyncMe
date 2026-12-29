@@ -211,6 +211,26 @@ class CustomCaStoreAndVerifierTest : RobolectricTest() {
         ).isEqualTo(3)
     }
 
+    @Test
+    fun `custom CA snapshot automatically expires at runtime without manual reload`() {
+        val shortRoot = TestX509CertificateBuilder.buildCertificate(
+            subjectDn = "CN=Short Lived Root CA",
+            subjectKeyPair = TestX509CertificateBuilder.generateEcKeyPair(),
+            notBeforeMillis = nowMillis - 86_400_000L,
+            notAfterMillis = nowMillis + 60_000L,
+            isCa = true,
+            keyUsageBits = setOf(TestX509CertificateBuilder.KEY_USAGE_KEY_CERT_SIGN),
+        )
+        var evictions = 0
+        val repo = CustomCaRepository(tempDir, onTrustChanged = { evictions += 1 })
+        repo.importCertificates(shortRoot.toPem().toByteArray(Charsets.UTF_8), nowMillis)
+
+        assertThat(repo.currentSnapshot(nowMillis)).isNotNull()
+        assertThat(repo.currentSnapshot(nowMillis + 61_000L)).isNull()
+        assertThat(evictions).isEqualTo(2)
+        assertThat(CustomCaStore.compositeTrustManager()).isInstanceOf(javax.net.ssl.X509ExtendedTrustManager::class.java)
+    }
+
     private fun verifyChain(
         chain: Array<ByteArray>,
         serverName: String,

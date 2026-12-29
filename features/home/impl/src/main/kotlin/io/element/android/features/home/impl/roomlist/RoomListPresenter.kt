@@ -291,10 +291,15 @@ class RoomListPresenter(
         val previousDmActivity = remember { mutableMapOf<RoomId, Triple<Any, Long, String?>>() }
         val latestPresenceStates by rememberUpdatedState(presenceStates)
         LaunchedEffect(summariesList, effectiveVisibleRange) {
-            if (summariesList.isEmpty()) return@LaunchedEffect
+            if (summariesList.isEmpty()) {
+                previousDmActivity.clear()
+                return@LaunchedEffect
+            }
+            val currentDmRoomIds = HashSet<RoomId>()
             val peersToRefresh = mutableSetOf<UserId>()
             summariesList.forEachIndexed { index, summary ->
                 if (!summary.isDm) return@forEachIndexed
+                currentDmRoomIds.add(summary.roomId)
                 val peerId = summary.dmUserId?.let(::UserId) ?: return@forEachIndexed
                 val activitySignature = Triple(
                     summary.latestEvent,
@@ -308,8 +313,9 @@ class RoomListPresenter(
                     }
                 }
             }
+            previousDmActivity.keys.retainAll(currentDmRoomIds)
             if (peersToRefresh.isNotEmpty()) {
-                client.refreshPresence(peersToRefresh)
+                client.refreshPresence(peersToRefresh, minAgeMillis = 0L)
             }
         }
 

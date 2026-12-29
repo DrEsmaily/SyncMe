@@ -36,6 +36,7 @@ import java.security.MessageDigest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 
 private val developerModeKey = booleanPreferencesKey("developerMode")
 private val customElementCallBaseUrlKey = stringPreferencesKey("elementCallBaseUrl")
@@ -287,7 +288,9 @@ class DefaultAppPreferencesStore(
     }
 
     override fun getCustomRoomTagsFlow(accountId: String): Flow<List<CustomRoomTag>> {
-        return store.data.map { prefs -> prefs.readCustomRoomTags(accountId) }
+        return store.data
+            .onStart { migrateLegacyTagsIfNeeded(accountId) }
+            .map { prefs -> prefs.readCustomRoomTags(accountId) }
     }
 
     override fun getActiveCustomRoomTagIdFlow(accountId: String): Flow<String?> {
@@ -295,7 +298,18 @@ class DefaultAppPreferencesStore(
     }
 
     override fun getActiveCustomRoomTagIdsFlow(accountId: String): Flow<Set<String>> =
-        store.data.map { it.readActiveCustomRoomTagIds(accountId) }
+        store.data
+            .onStart { migrateLegacyTagsIfNeeded(accountId) }
+            .map { it.readActiveCustomRoomTagIds(accountId) }
+
+    private suspend fun migrateLegacyTagsIfNeeded(accountId: String) {
+        if (accountId.isBlank()) return
+        val current = store.data.first()
+        if (current[customTagsKeyFor(accountId)] != null) return
+        if (current[legacyCustomTagsOwnerKey] == null && !current[customRoomTagsKey].isNullOrEmpty()) {
+            store.edit { prefs -> prefs.ensureAccountTagsInitialized(accountId) }
+        }
+    }
 
     override suspend fun toggleActiveCustomRoomTag(tagId: String, accountId: String) {
         store.edit { prefs ->

@@ -33,9 +33,16 @@ class DefaultOnSharedData(
             is ShareIntentData.Uris -> {
                 val fileProvider = "${buildMeta.applicationId}.fileprovider"
                 for (sharedUri in data.uris) {
-                    // Remove the local copy of the shared file, as it is not needed anymore
-                    if (sharedUri.uri.scheme == ContentResolver.SCHEME_CONTENT && sharedUri.uri.host == fileProvider) {
-                        context.contentResolver.delete(sharedUri.uri, null, emptyArray())
+                    // Remove only local temporary copies created under cache/temp/media/
+                    val uri = sharedUri.uri
+                    val path = uri.path.orEmpty()
+                    val isSafeTempCopy = uri.scheme == ContentResolver.SCHEME_CONTENT &&
+                        uri.authority == fileProvider &&
+                        path.startsWith("/cache/temp/media/") &&
+                        !path.contains('\\') &&
+                        path.split('/').none { it == ".." || it == "." }
+                    if (isSafeTempCopy) {
+                        context.contentResolver.delete(uri, null, emptyArray())
                     }
                 }
                 revokeUriPermissions(data.uris.map { it.uri })

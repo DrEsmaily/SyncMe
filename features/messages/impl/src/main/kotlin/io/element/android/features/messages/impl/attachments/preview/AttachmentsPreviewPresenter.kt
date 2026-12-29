@@ -491,6 +491,7 @@ class AttachmentsPreviewPresenter(
                         },
                         onFailure = {
                             Timber.e(it, "Failed to pre-process media")
+                            mediaUploadInfos.forEach(::cleanUp)
                             if (it is CancellationException) {
                                 throw it
                             } else {
@@ -517,7 +518,7 @@ class AttachmentsPreviewPresenter(
                 }
             }
         }
-        val uploadInfos = (sendActionState.value as? SendActionState.Sending.ReadyToUpload)?.mediaInfos
+        val uploadInfos = sendActionState.value.mediaUploadInfoList()
         uploadInfos?.forEach { cleanUp(it) }
         editedTempFiles.values.forEach { it.safeDelete() }
         sendActionState.value = SendActionState.Done

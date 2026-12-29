@@ -20,9 +20,20 @@ fun Context.getMimeType(uri: Uri): String? = when (uri.scheme) {
     else -> null
 }
 
+fun sanitizeSingleFileName(rawName: String?): String? {
+    val leaf = rawName
+        ?.substringAfterLast('/')
+        ?.substringAfterLast('\\')
+        ?.filter { it.code >= 32 }
+        ?.trim()
+        ?: return null
+    if (leaf.isEmpty() || leaf == "." || leaf == "..") return null
+    return leaf
+}
+
 fun Context.getFileName(uri: Uri): String? = when (uri.scheme) {
-    ContentResolver.SCHEME_CONTENT -> getContentFileName(uri)
-    ContentResolver.SCHEME_FILE -> uri.toFile().name
+    ContentResolver.SCHEME_CONTENT -> sanitizeSingleFileName(getContentFileName(uri))
+    ContentResolver.SCHEME_FILE -> sanitizeSingleFileName(uri.toFile().name)
     else -> null
 }
 

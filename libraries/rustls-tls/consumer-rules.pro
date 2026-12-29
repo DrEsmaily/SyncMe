@@ -1,5 +1,8 @@
 # Rust accesses these names and members through JNI, including private result fields.
--keep class org.rustls.platformverifier.CertificateVerifier { *; }
+-keepclassmembers class org.rustls.platformverifier.CertificateVerifier {
+    private static org.rustls.platformverifier.VerificationResult verifyCertificateChain(android.content.Context, java.lang.String, java.lang.String, java.lang.String[], byte[], long, byte[][]);
+}
+-keep class org.rustls.platformverifier.CertificateVerifier
 -keep class org.rustls.platformverifier.VerificationResult { *; }
 -keep class org.rustls.platformverifier.StatusCode { *; }
 

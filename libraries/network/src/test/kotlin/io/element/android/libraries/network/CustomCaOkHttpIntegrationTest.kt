@@ -162,6 +162,47 @@ class CustomCaOkHttpIntegrationTest {
         }
     }
 
+    @Test
+    fun `http logging interceptor redacts Authorization header and skips non-debuggable builds`() {
+        val prefs = mockk<io.element.android.libraries.preferences.api.store.AppPreferencesStore> {
+            every { getTracingLogLevelFlow() } returns kotlinx.coroutines.flow.flowOf(io.element.android.libraries.matrix.api.tracing.LogLevel.TRACE)
+        }
+        val releaseBuildMeta = mockk<io.element.android.libraries.core.meta.BuildMeta> {
+            every { isDebuggable } returns false
+        }
+        val spyLogging = mockk<okhttp3.logging.HttpLoggingInterceptor>(relaxed = true)
+        val interceptor = DynamicHttpLoggingInterceptor(
+            appPreferencesStore = prefs,
+            loggingInterceptor = spyLogging,
+            buildMeta = releaseBuildMeta,
+        )
+        val chain = mockk<okhttp3.Interceptor.Chain> {
+            val req = Request.Builder().url("https://example.org/").header("Authorization", "Bearer secret").build()
+            every { request() } returns req
+            every { proceed(req) } returns okhttp3.Response.Builder()
+                .request(req)
+                .protocol(okhttp3.Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .build()
+        }
+        val response = interceptor.intercept(chain)
+        assertThat(response.code).isEqualTo(200)
+        io.mockk.verify(exactly = 0) { spyLogging.intercept(any()) }
+
+        // Check actual interceptor returned by NetworkBindingContainer
+        val realInterceptor = NetworkBindingContainer.providesHttpLoggingInterceptor()
+        val headersField = okhttp3.logging.HttpLoggingInterceptor::class.java.getDeclaredField("headersToRedact").apply {
+            isAccessible = true
+        }
+        @Suppress("UNCHECKED_CAST")
+        val redacted = headersField.get(realInterceptor) as Set<String>
+        assertThat(redacted).contains("Authorization")
+        assertThat(redacted).contains("Proxy-Authorization")
+        assertThat(redacted).contains("Cookie")
+        assertThat(redacted).contains("Set-Cookie")
+    }
+
     private fun generateEcKeyPair(): KeyPair =
         KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
 

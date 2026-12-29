@@ -41,6 +41,7 @@ import io.element.android.features.call.impl.utils.InvalidAudioDeviceReason
 import io.element.android.features.call.impl.utils.WebViewAudioManager
 import io.element.android.features.call.impl.utils.WebViewPipController
 import io.element.android.features.call.impl.utils.WebViewWidgetMessageInterceptor
+import io.element.android.features.call.impl.utils.extractHttpsOrigin
 import io.element.android.libraries.architecture.AsyncData
 import io.element.android.libraries.designsystem.components.ProgressDialog
 import io.element.android.libraries.designsystem.components.dialogs.ErrorDialog
@@ -89,6 +90,7 @@ internal fun CallScreenView(
         )
     } else {
         var webViewAudioManager by remember { mutableStateOf<WebViewAudioManager?>(null) }
+        var widgetMessageInterceptor by remember { mutableStateOf<WebViewWidgetMessageInterceptor?>(null) }
         val coroutineScope = rememberCoroutineScope()
 
         var invalidAudioDeviceReason by remember { mutableStateOf<InvalidAudioDeviceReason?>(null) }
@@ -103,11 +105,20 @@ internal fun CallScreenView(
             url = state.urlState,
             userAgent = state.userAgent,
             onPermissionsRequest = { request ->
+                val expectedOrigin = widgetMessageInterceptor?.trustedOrigin
+                if (expectedOrigin == null || extractHttpsOrigin(request.origin?.toString()) != expectedOrigin) {
+                    Timber.w("Denied WebView permission request from untrusted origin")
+                    request.deny()
+                    return@CallWebView
+                }
                 val androidPermissions = mapWebkitPermissions(request.resources)
                 val callback: RequestPermissionCallback = { request.grant(it) }
                 requestPermissions(androidPermissions.toTypedArray(), callback)
             },
             onConsoleMessage = onConsoleMessage,
+            onBeforeLoadUrl = { targetUrl ->
+                widgetMessageInterceptor?.updateTrustedUrl(targetUrl)
+            },
             onCreateWebView = { webView ->
                 callWebView = webView
                 webView.addBackHandler(onBackPressed = ::handleBack)
@@ -125,6 +136,7 @@ internal fun CallScreenView(
                     },
                     onError = { state.eventSink(CallScreenEvent.OnWebViewError(it)) },
                 )
+                widgetMessageInterceptor = interceptor
                 webViewAudioManager = WebViewAudioManager(
                     webView = webView,
                     coroutineScope = coroutineScope,
@@ -141,6 +153,7 @@ internal fun CallScreenView(
             },
             onDestroyWebView = {
                 callWebView = null
+                widgetMessageInterceptor = null
                 // Reset audio mode
                 webViewAudioManager?.onCallStopped()
             }
@@ -182,6 +195,7 @@ private fun CallWebView(
     userAgent: String,
     onPermissionsRequest: (PermissionRequest) -> Unit,
     onConsoleMessage: (ConsoleMessage) -> Unit,
+    onBeforeLoadUrl: (String) -> Unit,
     onCreateWebView: (WebView) -> Unit,
     onDestroyWebView: (WebView) -> Unit,
     modifier: Modifier = Modifier,
@@ -205,6 +219,7 @@ private fun CallWebView(
             },
             update = { webView ->
                 if (url is AsyncData.Success && webView.url != url.data) {
+                    onBeforeLoadUrl(url.data)
                     webView.loadUrl(url.data)
                 }
             },
@@ -229,8 +244,8 @@ private fun WebView.setup(
 
     with(settings) {
         javaScriptEnabled = true
-        allowContentAccess = true
-        allowFileAccess = true
+        allowContentAccess = false
+        allowFileAccess = false
         domStorageEnabled = true
         mediaPlaybackRequiresUserGesture = false
         @Suppress("DEPRECATION")

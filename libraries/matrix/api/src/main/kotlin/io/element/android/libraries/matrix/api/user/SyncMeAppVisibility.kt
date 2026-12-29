@@ -8,6 +8,8 @@ package io.element.android.libraries.matrix.api.user
 import io.element.android.libraries.matrix.api.diagnostics.DecryptionDiagnostics
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.concurrent.TimeUnit
 
 /**
@@ -16,7 +18,7 @@ import java.util.concurrent.TimeUnit
  */
 object SyncMeAppVisibility {
     private val throttleNanos = TimeUnit.SECONDS.toNanos(5)
-    private val startedActivityTokens = mutableSetOf<Int>()
+    private val startedActivityTokens: MutableSet<Any> = Collections.newSetFromMap(IdentityHashMap())
     private val mutableIsForeground = MutableStateFlow<Boolean?>(null)
     val isForeground: StateFlow<Boolean?> = mutableIsForeground
 
@@ -25,14 +27,14 @@ object SyncMeAppVisibility {
 
     fun onActivityStarted(activity: Any) {
         synchronized(startedActivityTokens) {
-            startedActivityTokens.add(System.identityHashCode(activity))
+            startedActivityTokens.add(activity)
         }
         setForeground(true)
     }
 
     fun onActivityStopped(activity: Any) {
         val shouldGoBackground = synchronized(startedActivityTokens) {
-            startedActivityTokens.remove(System.identityHashCode(activity))
+            startedActivityTokens.remove(activity)
             startedActivityTokens.isEmpty()
         }
         if (shouldGoBackground) {

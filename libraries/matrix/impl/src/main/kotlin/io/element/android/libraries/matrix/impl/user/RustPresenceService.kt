@@ -149,11 +149,6 @@ internal class RustPresenceService(
                     val (user, epoch, _) = item
                     try {
                         if (!isCurrent(user, epoch)) continue
-                        synchronized(registrations) {
-                            if (isCurrent(user, epoch)) {
-                                lastAttemptAtNanos[user] = nanoClock()
-                            }
-                        }
                         val content = request(user, epoch) ?: continue
                         synchronized(registrations) {
                             if (isCurrent(user, epoch)) {
@@ -186,13 +181,15 @@ internal class RustPresenceService(
                         if (error is RateLimited) {
                             val until = nanoClock() + TimeUnit.MILLISECONDS.toNanos(error.retryMs)
                             cooldownUntilNanos.updateAndGet { previous -> maxOf(previous, until) }
+                            schedulerWakeup.trySend(Unit)
+                            continue
                         }
                         synchronized(registrations) {
                             if (isCurrent(user, epoch)) {
                                 val failures = (consecutiveFailures[user] ?: 0) + 1
                                 consecutiveFailures[user] = failures
                                 trimSnapshots()
-                                // Stale-while-revalidate: keep fresh cached state across transient network/429 glitches,
+                                // Stale-while-revalidate: keep fresh cached state across transient network glitches,
                                 // and evict only after repeated consecutive failures or snapshot expiry.
                                 if (failures >= maxConsecutiveFailures || user !in observedAtNanos) {
                                     mutableStates.value -= user
@@ -347,9 +344,16 @@ internal class RustPresenceService(
         return (adaptiveMillis * (0.92 + bucket * 0.16)).toLong().coerceAtLeast(1_000L)
     }
 
+    @androidx.annotation.VisibleForTesting
+    internal fun isCoolingDown(): Boolean = cooldownUntilNanos.get() > nanoClock()
+
     private fun scheduleDueSnapshotsLocked(): Long {
         if (registrations.isEmpty()) return 2_000L
         val now = nanoClock()
+        val cooldownRemainingNanos = cooldownUntilNanos.get() - now
+        if (cooldownRemainingNanos > 0L) {
+            return TimeUnit.NANOSECONDS.toMillis(cooldownRemainingNanos).coerceIn(25L, 5_000L)
+        }
         var nextWaitMillis = 5_000L
         for (user in registrations.keys) {
             val priority = effectivePriorityLocked(user) ?: continue
@@ -382,6 +386,7 @@ internal class RustPresenceService(
         synchronized(registrations) {
             trimSnapshots()
             val now = nanoClock()
+            val coolingDown = cooldownUntilNanos.get() > now
             var shouldWakeScheduler = false
             users.forEach { user ->
                 val previousPriority = effectivePriorityLocked(user)
@@ -391,7 +396,7 @@ internal class RustPresenceService(
                 if (previousPriority == null || currentPriority.ordinal < previousPriority.ordinal) {
                     shouldWakeScheduler = true
                 }
-                if (running) {
+                if (running && !coolingDown) {
                     val upgradedPriority = previousPriority != null && currentPriority.ordinal < previousPriority.ordinal
                     val lastObserved = observedAtNanos[user]
                     val needsImmediateFetch = previousPriority == null ||
@@ -415,6 +420,10 @@ internal class RustPresenceService(
         synchronized(registrations) {
             if (!running) return
             val now = nanoClock()
+            if (cooldownUntilNanos.get() > now) {
+                schedulerWakeup.trySend(Unit)
+                return
+            }
             var woke = false
             for (user in users) {
                 val priority = effectivePriorityLocked(user) ?: continue
@@ -471,6 +480,11 @@ internal class RustPresenceService(
     private suspend fun request(user: UserId, epoch: Long): JSONObject? {
         delay(((cooldownUntilNanos.get() - nanoClock()) / 1_000_000).coerceAtLeast(0))
         if (!isCurrent(user, epoch)) return null
+        synchronized(registrations) {
+            if (isCurrent(user, epoch)) {
+                lastAttemptAtNanos[user] = nanoClock()
+            }
+        }
         val session = sessionStore.getSession(sessionId.value) ?: return null
         if (!isCurrent(user, epoch)) return null
         val url = base.newBuilder().addPathSegments("_matrix/client/v3/presence")

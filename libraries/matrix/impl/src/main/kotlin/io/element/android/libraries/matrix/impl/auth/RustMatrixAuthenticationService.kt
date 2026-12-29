@@ -79,9 +79,12 @@ class RustMatrixAuthenticationService(
     // Any existing Element Classic session that we want to try to import secrets from during login.
     private var elementClassicSession: ElementClassicSession? = null
 
-    // Passphrase which will be used for new sessions. Existing sessions will use the passphrase
-    // stored in the SessionData.
-    private val pendingKey by lazy { getDatabaseKey() }
+    // Passphrase which will be used for a new login session. Rotated on every login attempt so
+    // multiple accounts logged in during one process lifetime never share a SQLite key.
+    private var pendingKey: ClientSecret? = null
+
+    private fun getOrCreatePendingKey(): ClientSecret =
+        pendingKey ?: getDatabaseKey().also { pendingKey = it }
 
     // Need to keep a copy of the current session path to eventually delete it.
     // Ideally it would be possible to get the sessionPath from the Client to avoid doing this.
@@ -95,6 +98,7 @@ class RustMatrixAuthenticationService(
 
     private fun rotateSessionPath(): SessionPaths {
         sessionPaths?.deleteRecursively()
+        pendingKey = null
         return sessionPathsFactory.create()
             .also { sessionPaths = it }
     }
@@ -157,7 +161,7 @@ class RustMatrixAuthenticationService(
                 client.login(
                     username = username,
                     password = password,
-                    initialDeviceName = "Element X Android",
+                    initialDeviceName = "SyncMe Android",
                     deviceId = null,
                 )
                 // Ensure that the user is not already logged in with the same account
@@ -167,7 +171,7 @@ class RustMatrixAuthenticationService(
                     .toSessionData(
                         isTokenValid = true,
                         loginType = LoginType.PASSWORD,
-                        passphrase = pendingKey.formattedAsString(),
+                        passphrase = getOrCreatePendingKey().formattedAsString(),
                         sessionPaths = currentSessionPaths,
                     )
                 finalizeClientCreation(sessionData)
@@ -296,7 +300,7 @@ class RustMatrixAuthenticationService(
                 val sessionData = client.session().toSessionData(
                     isTokenValid = true,
                     loginType = LoginType.OIDC,
-                    passphrase = pendingKey.formattedAsString(),
+                    passphrase = getOrCreatePendingKey().formattedAsString(),
                     sessionPaths = currentSessionPaths,
                 )
                 finalizeClientCreation(sessionData)
@@ -353,7 +357,7 @@ class RustMatrixAuthenticationService(
                     .toSessionData(
                         isTokenValid = true,
                         loginType = LoginType.QR,
-                        passphrase = pendingKey.formattedAsString(),
+                        passphrase = getOrCreatePendingKey().formattedAsString(),
                         sessionPaths = emptySessionPaths,
                     )
                 finalizeClientCreation(sessionData)
@@ -393,6 +397,7 @@ class RustMatrixAuthenticationService(
         // The session paths now hold the data of the account which has just been logged in, so forget
         // them: they must not be deleted by the rotateSessionPath() of the next login attempt.
         sessionPaths = null
+        pendingKey = null
 
         return SessionId(sessionData.userId)
     }
@@ -405,7 +410,7 @@ class RustMatrixAuthenticationService(
         return rustMatrixClientFactory
             .getBaseClientBuilder(
                 sessionPaths = sessionPaths,
-                clientSecret = pendingKey,
+                clientSecret = getOrCreatePendingKey(),
                 slidingSyncType = ClientBuilderSlidingSync.Discovered,
                 isMessageSearchAvailable = isMessageSearchAvailable(),
                 sessionDelegate = NoOpClientSessionDelegate,
@@ -439,7 +444,7 @@ class RustMatrixAuthenticationService(
         return rustMatrixClientFactory
             .getBaseClientBuilder(
                 sessionPaths = sessionPaths,
-                clientSecret = pendingKey,
+                clientSecret = getOrCreatePendingKey(),
                 slidingSyncType = ClientBuilderSlidingSync.Discovered,
                 isMessageSearchAvailable = isMessageSearchAvailable(),
                 sessionDelegate = NoOpClientSessionDelegate,

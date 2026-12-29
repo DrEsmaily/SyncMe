@@ -64,31 +64,46 @@ class DefaultPinCodeManager(
         val encryptedPinCode = lockScreenStore.getEncryptedCode() ?: return null
         val secretKey = secretKeyRepository.getOrCreateKey(SECRET_KEY_ALIAS, false)
         val decryptedPinCode = encryptionDecryptionService.decrypt(secretKey, EncryptionResult.fromBase64(encryptedPinCode))
-        return decryptedPinCode.size
+        return try {
+            decryptedPinCode.size
+        } finally {
+            decryptedPinCode.fill(0)
+        }
     }
 
     override suspend fun createPinCode(pinCode: String) {
         val secretKey = secretKeyRepository.getOrCreateKey(SECRET_KEY_ALIAS, false)
-        val encryptedPinCode = encryptionDecryptionService.encrypt(secretKey, pinCode.toByteArray()).toBase64()
+        val pinBytes = pinCode.toByteArray()
+        val encryptedPinCode = try {
+            encryptionDecryptionService.encrypt(secretKey, pinBytes).toBase64()
+        } finally {
+            pinBytes.fill(0)
+        }
         lockScreenStore.saveEncryptedPinCode(encryptedPinCode)
         callbacks.forEach { it.onPinCodeCreated() }
     }
 
     override suspend fun verifyPinCode(pinCode: String): Boolean {
+        if (lockScreenStore.getRemainingPinCodeAttemptsNumber() <= 0) return false
         val encryptedPinCode = lockScreenStore.getEncryptedCode() ?: return false
         return try {
             val secretKey = secretKeyRepository.getOrCreateKey(SECRET_KEY_ALIAS, false)
             val decryptedPinCode = encryptionDecryptionService.decrypt(secretKey, EncryptionResult.fromBase64(encryptedPinCode))
             val pinCodeToCheck = pinCode.toByteArray()
-            decryptedPinCode.contentEquals(pinCodeToCheck).also { isPinCodeCorrect ->
-                if (isPinCodeCorrect) {
-                    lockScreenStore.resetCounter()
-                    callbacks.forEach { callback ->
-                        callback.onPinCodeVerified()
+            try {
+                decryptedPinCode.contentEquals(pinCodeToCheck).also { isPinCodeCorrect ->
+                    if (isPinCodeCorrect) {
+                        lockScreenStore.resetCounter()
+                        callbacks.forEach { callback ->
+                            callback.onPinCodeVerified()
+                        }
+                    } else {
+                        lockScreenStore.onWrongPin()
                     }
-                } else {
-                    lockScreenStore.onWrongPin()
                 }
+            } finally {
+                decryptedPinCode.fill(0)
+                pinCodeToCheck.fill(0)
             }
         } catch (_: Throwable) {
             false
