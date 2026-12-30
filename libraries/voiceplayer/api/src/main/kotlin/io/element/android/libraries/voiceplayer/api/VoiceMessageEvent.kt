@@ -12,4 +12,6 @@ sealed interface VoiceMessageEvent {
     data object PlayPause : VoiceMessageEvent
     data class Seek(val percentage: Float) : VoiceMessageEvent
     data object ChangePlaybackSpeed : VoiceMessageEvent
+    data object ToggleTranscription : VoiceMessageEvent
+    data object RetryTranscription : VoiceMessageEvent
 }

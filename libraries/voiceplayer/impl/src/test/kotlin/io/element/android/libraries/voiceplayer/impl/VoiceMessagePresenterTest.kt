@@ -11,14 +11,20 @@ package io.element.android.libraries.voiceplayer.impl
 import com.google.common.truth.Truth.assertThat
 import io.element.android.libraries.core.mimetype.MimeTypes
 import io.element.android.libraries.matrix.api.core.EventId
+import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.matrix.api.media.MediaSource
 import io.element.android.libraries.mediaplayer.test.FakeMediaPlayer
 import io.element.android.libraries.voiceplayer.api.VoiceMessageEvent
 import io.element.android.libraries.voiceplayer.api.VoiceMessageException
 import io.element.android.libraries.voiceplayer.api.VoiceMessageState
+import io.element.android.libraries.voiceplayer.api.VoiceTranscriptionState
+import io.element.android.libraries.voiceplayer.impl.transcription.VoiceTranscriptionService
 import io.element.android.services.analytics.api.AnalyticsService
 import io.element.android.services.analytics.test.FakeAnalyticsService
 import io.element.android.tests.testutils.test
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -36,6 +42,8 @@ class VoiceMessagePresenterTest {
                 assertThat(it.time).isEqualTo("1:01")
                 assertThat(it.isPlaying).isFalse()
                 assertThat(it.durationMs).isEqualTo(61_000)
+                assertThat(it.isTranscriptionAvailable).isTrue()
+                assertThat(it.transcription).isEqualTo(VoiceTranscriptionState.Hidden)
             }
         }
     }
@@ -142,7 +150,7 @@ class VoiceMessagePresenterTest {
     }
 
     @Test
-    fun `content with null eventId shows disabled button`() = runTest {
+    fun `content with null eventId shows disabled button and disables transcription`() = runTest {
         val presenter = createVoiceMessagePresenter(
             eventId = null,
         )
@@ -151,6 +159,7 @@ class VoiceMessagePresenterTest {
                 assertThat(it.buttonType).isEqualTo(VoiceMessageState.ButtonType.Disabled)
                 assertThat(it.progress).isEqualTo(0f)
                 assertThat(it.time).isEqualTo("1:01")
+                assertThat(it.isTranscriptionAvailable).isFalse()
             }
         }
     }
@@ -236,19 +245,113 @@ class VoiceMessagePresenterTest {
             }
         }
     }
+
+    @Test
+    fun `toggling and retrying transcription updates state and passes room context`() = runTest {
+        val fakeService = FakeVoiceTranscriptionService()
+        val presenter = createVoiceMessagePresenter(
+            voiceTranscriptionService = fakeService,
+            roomName = "SyncMe Team",
+            roomTopic = "Release planning",
+        )
+        presenter.test {
+            val initial = awaitItem()
+            assertThat(initial.transcription).isEqualTo(VoiceTranscriptionState.Hidden)
+
+            initial.eventSink(VoiceMessageEvent.ToggleTranscription)
+            val expanded = awaitItem()
+            assertThat(expanded.transcription).isEqualTo(
+                VoiceTranscriptionState.Expanded("سلام", "fa")
+            )
+            assertThat(fakeService.lastRoomName).isEqualTo("SyncMe Team")
+            assertThat(fakeService.lastRoomTopic).isEqualTo("Release planning")
+
+            expanded.eventSink(VoiceMessageEvent.ToggleTranscription)
+            assertThat(awaitItem().transcription).isEqualTo(
+                VoiceTranscriptionState.Collapsed("سلام", "fa")
+            )
+        }
+    }
+
+    @Test
+    fun `retry transcription forwards event to service`() = runTest {
+        val fakeService = FakeVoiceTranscriptionService(
+            initial = VoiceTranscriptionState.Failed(VoiceTranscriptionState.FailureReason.Generic)
+        )
+        val presenter = createVoiceMessagePresenter(
+            voiceTranscriptionService = fakeService,
+        )
+        presenter.test {
+            val initial = awaitItem()
+            assertThat(initial.transcription).isEqualTo(
+                VoiceTranscriptionState.Failed(VoiceTranscriptionState.FailureReason.Generic)
+            )
+            initial.eventSink(VoiceMessageEvent.RetryTranscription)
+            assertThat(fakeService.retryCalls).isEqualTo(1)
+            assertThat(awaitItem().transcription).isEqualTo(
+                VoiceTranscriptionState.Expanded("Retried", "en")
+            )
+        }
+    }
+}
+
+private class FakeVoiceTranscriptionService(
+    initial: VoiceTranscriptionState = VoiceTranscriptionState.Hidden,
+    override val isAvailable: Boolean = true,
+) : VoiceTranscriptionService {
+    val stateFlow = MutableStateFlow(initial)
+    var lastRoomName: String? = null
+    var lastRoomTopic: String? = null
+    var retryCalls: Int = 0
+
+    override fun observeState(sessionId: SessionId, eventId: EventId): StateFlow<VoiceTranscriptionState> =
+        stateFlow.asStateFlow()
+
+    override fun toggleTranscription(
+        sessionId: SessionId,
+        eventId: EventId,
+        mediaRepo: VoiceMessageMediaRepo,
+        roomName: String?,
+        roomTopic: String?,
+    ) {
+        lastRoomName = roomName
+        lastRoomTopic = roomTopic
+        stateFlow.value = when (val cur = stateFlow.value) {
+            is VoiceTranscriptionState.Expanded -> VoiceTranscriptionState.Collapsed(cur.text, cur.detectedLanguage)
+            is VoiceTranscriptionState.Collapsed -> VoiceTranscriptionState.Expanded(cur.text, cur.detectedLanguage)
+            else -> VoiceTranscriptionState.Expanded("سلام", "fa")
+        }
+    }
+
+    override fun retryTranscription(
+        sessionId: SessionId,
+        eventId: EventId,
+        mediaRepo: VoiceMessageMediaRepo,
+        roomName: String?,
+        roomTopic: String?,
+    ) {
+        retryCalls++
+        lastRoomName = roomName
+        lastRoomTopic = roomTopic
+        stateFlow.value = VoiceTranscriptionState.Expanded("Retried", "en")
+    }
 }
 
 fun TestScope.createVoiceMessagePresenter(
     mediaPlayer: FakeMediaPlayer = FakeMediaPlayer(),
     voiceMessageMediaRepo: VoiceMessageMediaRepo = FakeVoiceMessageMediaRepo(),
+    voiceTranscriptionService: VoiceTranscriptionService = FakeVoiceTranscriptionService(),
     analyticsService: AnalyticsService = FakeAnalyticsService(),
     voicePlayerStore: VoicePlayerStore = InMemoryVoicePlayerStore(),
+    sessionId: SessionId = SessionId("@alice:example.org"),
     eventId: EventId? = EventId("\$anEventId"),
     filename: String = "filename doesn't really matter for a voice message",
     duration: Duration = 61_000.milliseconds,
     contentUri: String = "mxc://matrix.org/1234567890abcdefg",
     mimeType: String = MimeTypes.Ogg,
     mediaSource: MediaSource = MediaSource(contentUri),
+    roomName: String? = null,
+    roomTopic: String? = null,
 ) = VoiceMessagePresenter(
     analyticsService = analyticsService,
     sessionCoroutineScope = this,
@@ -260,7 +363,12 @@ fun TestScope.createVoiceMessagePresenter(
         mimeType = mimeType,
         filename = filename
     ),
+    mediaRepo = voiceMessageMediaRepo,
+    voiceTranscriptionService = voiceTranscriptionService,
     voicePlayerStore = voicePlayerStore,
+    sessionId = sessionId,
     eventId = eventId,
     duration = duration,
+    roomNameProvider = { roomName },
+    roomTopicProvider = { roomTopic },
 )

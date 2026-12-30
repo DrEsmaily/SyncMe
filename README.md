@@ -25,6 +25,7 @@ The table describes additions and adaptations in this SyncMe source compared wit
 | **Onboarding, settings, and group management** | A focused sign-in flow, simplified entry points, consistent settings touch targets, Custom Root CA management from both pre-login screens and App settings, and a dedicated update screen in App settings. Group managers have an explicit confirmation step for closing a group; actions remain subject to Matrix permissions. |
 | **Encryption recovery** | Identity reset follows the SDK result across authentication flows instead of waiting for key backup to become enabled. Retries and superseded attempts are handled separately; completing reset does not force key backup on. |
 | **Custom Root CA (private PKI)** | Opt-in, toggleable support for private X.509v3 Root and Intermediate CAs (including 10–20+ year self-hosted PKI) via `.crt`/`.pem`/`.cer`/`.der` import or PEM paste, without installing an OS-wide Android user certificate. Changes apply immediately across both `rustls` and `OkHttp` and evict active keep-alive sockets when disabled or removed, while keeping WebPKI defaults, expiry, `serverAuth` EKU, and RFC 6125 SAN checks enforced. |
+| **Offline voice-to-text** | Built-in, 100% offline Persian and English (`en-fa`) transcription for voice messages powered by the bundled `Apache-2.0` TinyASR engine and models, with automatic language detection, live streaming reveal, RTL/LTR layout, one-tap copy, per-account caching cleared on logout, and zero idle model RAM. |
 | **Connectivity and push registration** | The Android TLS verifier retains platform trust and hostname checks while avoiding online OCSP/CRL lookups, an explicit revocation-checking trade-off. Push registration rejects blank Firebase tokens and bounds the wait for a usable one. |
 | **Verified in-app updates** | Check the latest stable GitHub Release directly, resume interrupted downloads, and verify file size, SHA-256, app identity, monotonic `versionCode`, and signing certificate before offering installation. No custom update host is hardcoded in public source. |
 | **Opt-in diagnostics** | Version-menu access to bounded startup, TLS, and decryption diagnostics for investigating field reports. Decryption reports omit message content, credentials, and encryption keys. |
@@ -49,7 +50,7 @@ SyncMe supports private 10–20+ year Root and Intermediate Certificate Authorit
 
 Built with Kotlin, Jetpack Compose and the Matrix Rust SDK. The [subsystem notes](docs/engineering/subsystems.md) explain how the timeline associates uploads with individual messages, how conversation filters are tested, and why Persian calendar calculations and RTL layout need separate verification.
 
-To build the open-source debug variant, install JDK 21, Android SDK Platform 37.0 and Build Tools 37.0.0, then run:
+To build the open-source debug variant, install JDK 21, Android SDK Platform 37.0, Build Tools 37.0.0, NDK 28.2.13676358, and the Rust `aarch64-linux-android` target, then run:
 
 ```sh
 ./gradlew :app:assembleGplayDebug
@@ -59,4 +60,4 @@ See the [developer guide](docs/engineering/development.md) for tests and branch 
 
 ## License and credits
 
-SyncMe is free and open-source software distributed under the terms of the **GNU Affero General Public License v3.0** (see [LICENSE](LICENSE)). Original upstream work from Element X Android and the Matrix ecosystem retains its respective copyright notices and file headers; SyncMe additions and modifications by DrEsmaily are licensed under `AGPL-3.0-or-later`. See [AUTHORS.md](AUTHORS.md) and the notices in individual source files for contributor credits.
+SyncMe is free and open-source software distributed under the terms of the **GNU Affero General Public License v3.0** (see [LICENSE](LICENSE)). Original upstream work from Element X Android and the Matrix ecosystem retains its respective copyright notices and file headers; SyncMe additions and modifications by DrEsmaily are licensed under `AGPL-3.0-or-later`. Bundled offline speech recognition uses [`dkaraush/tinyasr`](https://github.com/dkaraush/tinyasr) and [`TelegramMessenger/TinyASR`](https://huggingface.co/TelegramMessenger/TinyASR) models under the **Apache License 2.0** (see [`third_party/tinyasr/LICENSE`](third_party/tinyasr/LICENSE)). See [AUTHORS.md](AUTHORS.md) and the notices in individual source files for contributor credits.

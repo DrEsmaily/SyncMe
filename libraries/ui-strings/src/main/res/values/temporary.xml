@@ -193,4 +193,14 @@
     <string name="syncme_custom_ca_error_bad_signature">Root CA \"%1$s\" failed self-signature verification and may be corrupted.</string>
     <string name="syncme_custom_ca_error_too_many">The bundle contains too many certificates (maximum 32).</string>
     <string name="syncme_custom_ca_error_read_failed">Unable to read the selected certificate file.</string>
+    <string name="syncme_voice_transcribe_action">Transcribe voice message</string>
+    <string name="syncme_voice_transcribe_collapse">Hide transcript</string>
+    <string name="syncme_voice_transcribe_expand">Show transcript</string>
+    <string name="syncme_voice_transcribe_cancel">Cancel transcription</string>
+    <string name="syncme_voice_transcribe_in_progress">Transcribing…</string>
+    <string name="syncme_voice_transcribe_copy">Copy transcript</string>
+    <string name="syncme_voice_transcribe_copied">Transcript copied</string>
+    <string name="syncme_voice_transcribe_no_speech">No speech detected in this voice message.</string>
+    <string name="syncme_voice_transcribe_error">Could not transcribe this voice message.</string>
+    <string name="syncme_voice_transcribe_retry">Retry</string>
 </resources>

@@ -88,3 +88,8 @@
 -keepclassmembers class org.rustls.platformverifier.PlatformX509TrustManagerAdapter {
     public java.util.List checkServerTrusted(java.security.cert.X509Certificate[], java.lang.String, java.lang.String);
 }
+
+# TinyASR offline voice transcription JNI bridge
+-keep class io.element.android.libraries.voiceplayer.impl.transcription.TinyAsrNative {
+    native <methods>;
+}

@@ -27,13 +27,20 @@ jobs:
           java-version: '21'
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
         with:
-          packages: platform-tools platforms;android-37.0 build-tools;37.0.0
+          packages: platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;28.2.13676358
+      - name: Install Rust ARM64 Android target
+        run: rustup target add aarch64-linux-android
+      - name: Cache verified TinyASR en-fa models
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/syncme-tinyasr-models
+          key: syncme-tinyasr-models-${{ hashFiles('tools/tinyasr/models-manifest.json') }}
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6
         with:
           cache-disabled: true
       - name: Build release resources and native libraries
         run: >-
-          ./gradlew :app:mergeGplayReleaseResources :app:mergeGplayReleaseNativeLibs -PuseLegacyPackaging=true -PsyncmeArm64Only=true
+          ./gradlew :app:mergeGplayReleaseResources :app:mergeGplayReleaseNativeLibs :app:mergeGplayReleaseAssets -PuseLegacyPackaging=true -PsyncmeArm64Only=true
           --build-cache --no-configuration-cache --stacktrace --max-workers=2 --parallel
           '-Dorg.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8'
           -Pkotlin.daemon.jvmargs=-Xmx1536m
@@ -43,7 +50,10 @@ jobs:
           path: |
             ~/.gradle/caches/build-cache-1
             ~/.gradle/caches/modules-2
-          key: syncme-arm64-v2-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-resources
+            ~/.cache/syncme-tinyasr-models
+            libraries/voiceplayer/impl/build/generated/tinyasr-jniLibs
+            app/build/generated/tinyasr-assets
+          key: syncme-arm64-v3-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-resources
   compile:
     name: Compile Kotlin and Java
     needs: resources
@@ -70,7 +80,10 @@ jobs:
           path: |
             ~/.gradle/caches/build-cache-1
             ~/.gradle/caches/modules-2
-          key: syncme-arm64-v2-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-resources
+            ~/.cache/syncme-tinyasr-models
+            libraries/voiceplayer/impl/build/generated/tinyasr-jniLibs
+            app/build/generated/tinyasr-assets
+          key: syncme-arm64-v3-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-resources
           fail-on-cache-miss: false
       - name: Compile the ARM64 release app
         run: >-
@@ -84,7 +97,10 @@ jobs:
           path: |
             ~/.gradle/caches/build-cache-1
             ~/.gradle/caches/modules-2
-          key: syncme-arm64-v2-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-compile
+            ~/.cache/syncme-tinyasr-models
+            libraries/voiceplayer/impl/build/generated/tinyasr-jniLibs
+            app/build/generated/tinyasr-assets
+          key: syncme-arm64-v3-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-compile
   package:
     name: Run R8 and package the APK
     needs: compile
@@ -101,7 +117,9 @@ jobs:
           java-version: '21'
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
         with:
-          packages: platform-tools platforms;android-37.0 build-tools;37.0.0
+          packages: platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;28.2.13676358
+      - name: Install Rust ARM64 Android target
+        run: rustup target add aarch64-linux-android
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6
         with:
           cache-disabled: true
@@ -111,7 +129,10 @@ jobs:
           path: |
             ~/.gradle/caches/build-cache-1
             ~/.gradle/caches/modules-2
-          key: syncme-arm64-v2-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-compile
+            ~/.cache/syncme-tinyasr-models
+            libraries/voiceplayer/impl/build/generated/tinyasr-jniLibs
+            app/build/generated/tinyasr-assets
+          key: syncme-arm64-v3-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.sha }}-compile
           fail-on-cache-miss: false
       # Full Android Lint runs in android-pr.yml; keep the 5 GiB R8 heap budget isolated on 7 GiB runners.
       - name: Optimize and package the release
@@ -135,6 +156,19 @@ jobs:
           file="SyncMe-${version}-build${build}-ARM64-UNSIGNED.apk"
           cp "${apk[0]}" "candidate/$file"
           unzip -tq "candidate/$file"
+          for required in \
+            "lib/arm64-v8a/libtinyasr_jni.so" \
+            "assets/tinyasr/manifest.json" \
+            "assets/tinyasr/en-fa.tzf" \
+            "assets/tinyasr/silero_vad.onnx" \
+            "assets/tinyasr/tinylid.bin" \
+            "assets/tinyasr/tinypar.tpar"
+          do
+            unzip -Z1 "candidate/$file" | grep -Fxq "$required" || {
+              echo "Missing required TinyASR entry in APK: $required" >&2
+              exit 1
+            }
+          done
           "$tools/aapt2" dump badging "candidate/$file" > candidate/APK-METADATA.txt
           grep -F "package: name='io.syncme.app.syncmerelease' versionCode='$((code * 10 + 2))' versionName='$version'" candidate/APK-METADATA.txt
           grep -Eq "^native-code: 'arm64-v8a'[[:space:]]*$" candidate/APK-METADATA.txt

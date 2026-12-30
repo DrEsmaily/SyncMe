@@ -3,6 +3,13 @@
 All notable changes to **SyncMe for Android** are documented in this file.
 Official signed ARM64 packages and exact build-source archives are published on [GitHub Releases](https://github.com/DrEsmaily/SyncMe/releases).
 
+## [1.5.11] - Build 293 (2026-12-30)
+
+### Added
+- **Offline Persian & English voice-to-text transcription:** Bundle the verified `Apache-2.0` TinyASR (`en-fa`) model pack (`en-fa.tzf`, `silero_vad.onnx`, `tinylid.bin`, and `tinypar.tpar`) directly inside the APK for 100% offline voice-message transcription across DMs, groups, channels, encrypted rooms, and threads (voice messages only).
+- **Telegram-style voice transcript UI:** Add a compact `→A` pill button beside voice waveforms in `TimelineItemVoiceView` with animated loading border, live-streaming text reveal, automatic RTL/LTR `TextDirection.Content`, language badge (`FA`/`EN`), one-tap copy confirmation, collapse/expand toggle, and no-speech/error retry.
+- **Native ARM64 engine & resource hygiene:** Vendor zero-dependency Rust `dkaraush/tinyasr` (`c2e03f26`) with a 16 KB page-aligned C JNI bridge (`libtinyasr_jni.so`), Android big-core thread pinning, `MediaExtractor` + `MediaCodec` decoding with Media3 `OggExtractor` fallback for API 24–28, room-name/topic context biasing, per-session transcript caching cleared on logout, and automatic model unloading after 60 seconds idle or memory-trim callbacks.
+
 ## [1.5.10] - Build 292 (2026-12-29)
 
 ### Fixed

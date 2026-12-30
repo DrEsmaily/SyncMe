@@ -22,7 +22,14 @@ jobs:
           java-version: '21'
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
         with:
-          packages: platform-tools platforms;android-37.0 build-tools;37.0.0
+          packages: platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;28.2.13676358
+      - name: Install Rust ARM64 Android target
+        run: rustup target add aarch64-linux-android
+      - name: Cache verified TinyASR en-fa models
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/syncme-tinyasr-models
+          key: syncme-tinyasr-models-${{ hashFiles('tools/tinyasr/models-manifest.json') }}
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6
         with:
           cache-read-only: true
@@ -35,6 +42,7 @@ jobs:
           :libraries:dateformatter:impl:testDebugUnitTest
           :libraries:mediaupload:impl:testDebugUnitTest
           :libraries:oauth:impl:testDebugUnitTest
+          :libraries:voiceplayer:impl:testDebugUnitTest
           :libraries:matrix:api:testDebugUnitTest
           :libraries:matrix:impl:testDebugUnitTest --tests "io.element.android.libraries.matrix.impl.user.*" --tests "io.element.android.libraries.matrix.impl.diagnostics.*" --tests "io.element.android.libraries.matrix.impl.auth.*" --tests "io.element.android.libraries.matrix.impl.RustMatrixClient*"
           :libraries:matrixui:testDebugUnitTest --tests "io.element.android.libraries.matrix.ui.presence.*" --tests "io.element.android.libraries.matrix.ui.messages.reply.*"
