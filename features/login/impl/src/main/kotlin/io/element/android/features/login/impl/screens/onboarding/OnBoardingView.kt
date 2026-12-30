@@ -284,15 +284,7 @@ private fun OnBoardingButtons(
             modifier = Modifier.fillMaxWidth().testTag(TestTags.onBoardingSignIn),
         )
         io.element.android.features.preferences.api.tls.CustomCaLoginButton(
-            modifier = Modifier.align(CenterHorizontally),
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = "by 0x07c4",
-            color = ElementTheme.colors.textSecondary,
-            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(bottom = 2.dp),
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }

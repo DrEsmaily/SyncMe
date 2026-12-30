@@ -235,6 +235,14 @@ class OnboardingViewTest : RobolectricTestParameter() {
         eventSink.assertSingle(OnBoardingEvent.ClearError)
     }
 
+    @Test
+    fun `shows custom CA button without legacy author label`() = runAndroidComposeUiTest {
+        setOnboardingView(state = anOnBoardingState())
+        onNodeWithText("by 0x07c4").assertDoesNotExist()
+        val label = activity!!.getString(CommonStrings.syncme_custom_ca_login_action)
+        onNodeWithText(label).assertExists()
+    }
+
     private fun AndroidComposeUiTest<ComponentActivity>.setOnboardingView(
         state: OnBoardingState,
         onBackClick: () -> Unit = EnsureNeverCalled(),

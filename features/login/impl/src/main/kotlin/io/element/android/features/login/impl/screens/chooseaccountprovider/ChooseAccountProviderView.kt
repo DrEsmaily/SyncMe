@@ -106,7 +106,8 @@ fun ChooseAccountProviderView(
                 Spacer(modifier = Modifier.weight(1f))
                 io.element.android.features.preferences.api.tls.CustomCaLoginButton(
                     modifier = Modifier
-                        .align(androidx.compose.ui.Alignment.CenterHorizontally)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
                         .padding(bottom = 8.dp),
                 )
                 Button(

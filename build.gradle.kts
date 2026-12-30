@@ -148,6 +148,16 @@ allprojects {
             "--add-exports=java.base/jdk.internal.access=ALL-UNNAMED",
         )
 
+        // Route Robolectric's runtime android-all artifact downloads through Google's GCS Maven
+        // Central mirror by default so shared CI runner IPs do not fail on repo1.maven.org drops.
+        systemProperty(
+            "robolectric.dependency.repo.url",
+            System.getProperty(
+                "robolectric.dependency.repo.url",
+                "https://maven-central.storage-download.googleapis.com/maven2",
+            ),
+        )
+
         val isScreenshotTest = project.gradle.startParameter.taskNames.any { it.contains("paparazzi", ignoreCase = true) }
         if (isScreenshotTest) {
             // Paparazzi tests benefit from parallelisation, so we can use half the available cores to run them in parallel.
