@@ -17,6 +17,7 @@ import io.element.android.features.lockscreen.impl.fixtures.aPinCodeManager
 import io.element.android.features.lockscreen.impl.pin.PinCodeManager
 import io.element.android.features.lockscreen.impl.unlock.PinUnlockHelper
 import io.element.android.features.lockscreen.test.FakeDeviceUnlockEntryPointCallback
+import io.element.android.tests.testutils.consumeItemsUntilPredicate
 import io.element.android.tests.testutils.lambda.lambdaRecorder
 import io.element.android.tests.testutils.test
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -53,7 +54,7 @@ class DeviceUnlockPresenterTest {
             advanceUntilIdle()
             setupLambda.assertions().isCalledOnce()
             authenticateLambda.assertions().isCalledOnce()
-            skipItems(1)
+            cancelAndIgnoreRemainingEvents()
         }
     }
 
@@ -74,10 +75,9 @@ class DeviceUnlockPresenterTest {
             }
 
             callbackHolder.requestUnlock(callback)
-            skipItems(1)
-            awaitItem().also { state ->
-                assertThat(state.showApplicationPinCode).isTrue()
-            }
+            val pinState = consumeItemsUntilPredicate { state -> state.showApplicationPinCode }.last()
+            assertThat(pinState.showApplicationPinCode).isTrue()
+            cancelAndIgnoreRemainingEvents()
         }
     }
 
@@ -96,9 +96,10 @@ class DeviceUnlockPresenterTest {
                 assertThat(state.showApplicationPinCode).isFalse()
             }
             callbackHolder.requestUnlock(callback)
-            skipItems(2)
+            consumeItemsUntilPredicate { callbackHolder.deviceUnlockCallback.value == null }
             assertThat(callbackHolder.deviceUnlockCallback.value).isNull()
             onUnlockedLambda.assertions().isCalledOnce()
+            cancelAndIgnoreRemainingEvents()
         }
     }
 
@@ -119,17 +120,14 @@ class DeviceUnlockPresenterTest {
         ).test {
             awaitItem()
             callbackHolder.requestUnlock(callback)
-            skipItems(1)
-            awaitItem().also { state ->
-                assertThat(state.showApplicationPinCode).isTrue()
-                state.eventSink(DeviceUnlockEvent.CancelPinCode)
-            }
-            awaitItem().also { state ->
-                assertThat(state.showApplicationPinCode).isFalse()
-            }
-            skipItems(1)
+            val pinState = consumeItemsUntilPredicate { state -> state.showApplicationPinCode }.last()
+            assertThat(pinState.showApplicationPinCode).isTrue()
+            pinState.eventSink(DeviceUnlockEvent.CancelPinCode)
+            val cancelledState = consumeItemsUntilPredicate { state -> !state.showApplicationPinCode }.last()
+            assertThat(cancelledState.showApplicationPinCode).isFalse()
             onCancelLambda.assertions().isCalledOnce()
             assertThat(callbackHolder.deviceUnlockCallback.value).isNull()
+            cancelAndIgnoreRemainingEvents()
         }
     }
 

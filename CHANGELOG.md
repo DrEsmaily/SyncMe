@@ -11,6 +11,7 @@ Official signed ARM64 packages and exact build-source archives are published on 
 
 ### Changed
 - **Branding cleanup:** Remove the legacy `"by 0x07c4"` label from the welcome/add-account screen and the settings version footer.
+- **CI test reliability:** Use deterministic PIN creation/deletion in `DefaultLockScreenServiceTest` to eliminate a background `Dispatchers.IO` key-cleanup race, replace brittle `skipItems` assertions in `DeviceUnlockPresenterTest` with `consumeItemsUntilPredicate`, and route Robolectric runtime `android-all` downloads through Google's GCS Maven Central mirror by default.
 
 ## [1.5.9] - Build 291 (2026-12-28)
 

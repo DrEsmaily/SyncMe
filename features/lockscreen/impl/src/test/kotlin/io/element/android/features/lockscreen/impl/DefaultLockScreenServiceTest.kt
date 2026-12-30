@@ -14,7 +14,6 @@ import io.element.android.features.lockscreen.impl.biometric.BiometricAuthentica
 import io.element.android.features.lockscreen.impl.biometric.FakeBiometricAuthenticatorManager
 import io.element.android.features.lockscreen.impl.fixtures.aLockScreenConfig
 import io.element.android.features.lockscreen.impl.pin.PinCodeManager
-import io.element.android.features.lockscreen.impl.pin.SECRET_KEY_ALIAS
 import io.element.android.features.lockscreen.impl.pin.createDefaultPinCodeManager
 import io.element.android.features.lockscreen.impl.pin.storage.InMemoryLockScreenStore
 import io.element.android.features.lockscreen.impl.storage.LockScreenStore
@@ -41,18 +40,19 @@ class DefaultLockScreenServiceTest {
 
     @Test
     fun `when the pin is mandatory, isSetupRequired emits true`() = runTest {
-        val secretKeyRepository = SimpleSecretKeyRepository()
+        val pinCodeManager = createDefaultPinCodeManager()
         val sut = createDefaultLockScreenService(
             lockScreenConfig = aLockScreenConfig(isPinMandatory = true),
-            secretKeyRepository = secretKeyRepository,
+            pinCodeManager = pinCodeManager,
         )
+        testScheduler.runCurrent()
         sut.isSetupRequired().test {
             assertThat(awaitItem()).isTrue()
             // When the user configures the pin code, the setup is not required anymore
-            secretKeyRepository.getOrCreateKey(SECRET_KEY_ALIAS, true)
+            pinCodeManager.createPinCode("1234")
             assertThat(awaitItem()).isFalse()
             // Users deletes the pin code
-            secretKeyRepository.deleteKey("elementx.SECRET_KEY_ALIAS_PIN_CODE")
+            pinCodeManager.deletePinCode()
             assertThat(awaitItem()).isTrue()
         }
     }
@@ -60,16 +60,17 @@ class DefaultLockScreenServiceTest {
     @Test
     fun `when the last session is deleted, the pin code is removed`() = runTest {
         val sessionObserver = FakeSessionObserver()
-        val secretKeyRepository = SimpleSecretKeyRepository()
+        val pinCodeManager = createDefaultPinCodeManager()
         val sut = createDefaultLockScreenService(
             lockScreenConfig = aLockScreenConfig(isPinMandatory = true),
-            secretKeyRepository = secretKeyRepository,
+            pinCodeManager = pinCodeManager,
             sessionObserver = sessionObserver,
         )
+        testScheduler.runCurrent()
         sut.isPinSetup().test {
             assertThat(awaitItem()).isFalse()
             // When the user configure the pin code, the setup is not required anymore
-            secretKeyRepository.getOrCreateKey(SECRET_KEY_ALIAS, true)
+            pinCodeManager.createPinCode("1234")
             assertThat(awaitItem()).isTrue()
             sessionObserver.onSessionDeleted("userId", wasLastSession = false)
             expectNoEvents()
