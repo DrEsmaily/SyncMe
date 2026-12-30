@@ -1,0 +1,1 @@
+Custom Root CA bottom sheet now opens fully expanded across login and settings screens. Redesigned the login Custom CA pill button to adapt text size cleanly with zero truncation and replaced the rectangular tap ripple with a smooth clipped pill press state. Removed legacy "by 0x07c4" text from the welcome screen and settings version footer.

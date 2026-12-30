@@ -3,6 +3,15 @@
 All notable changes to **SyncMe for Android** are documented in this file.
 Official signed ARM64 packages and exact build-source archives are published on [GitHub Releases](https://github.com/DrEsmaily/SyncMe/releases).
 
+## [1.5.10] - Build 292 (2026-12-29)
+
+### Fixed
+- **Full-height Custom Root CA sheet:** Configure `CustomCaManagerSheet` with `enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded)` so the modal opens fully expanded from both login screens and **Settings → Custom Root CA** instead of stopping halfway.
+- **Adaptive Custom CA login button & clean tap feedback:** Replace the truncated `TextButton` in `CustomCaLoginButton` with a full-width, Compose-clipped pill button using responsive font sizing (falling back to two centered lines on extreme font scales) and an animated press state with zero unclipped rectangular ripple artifacts.
+
+### Changed
+- **Branding cleanup:** Remove the legacy `"by 0x07c4"` label from the welcome/add-account screen and the settings version footer.
+
 ## [1.5.9] - Build 291 (2026-12-28)
 
 ### Security

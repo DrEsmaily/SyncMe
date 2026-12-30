@@ -25,7 +25,7 @@ class VersionFormatterTest {
                 versionCode = 123
             )
         )
-        assertThat(sut.get()).isEqualTo("SyncMe by 0x07c4 • Build versionName")
+        assertThat(sut.get()).isEqualTo("SyncMe • Build versionName")
     }
 
     @Test
@@ -34,7 +34,7 @@ class VersionFormatterTest {
             stringProvider = FakeStringProvider(),
             buildMeta = aBuildMeta(versionName = "1.1.14").copy(buildNumber = 270),
         )
-        assertThat(sut.get()).isEqualTo("SyncMe by 0x07c4 • 1.1.14 • Build 270")
+        assertThat(sut.get()).isEqualTo("SyncMe • 1.1.14 • Build 270")
     }
 
     companion object {

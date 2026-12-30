@@ -214,7 +214,9 @@ fun ConfirmAccountProviderView(
             },
         )
         io.element.android.features.preferences.api.tls.CustomCaLoginButton(
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
         )
     }
 
