@@ -11,6 +11,9 @@ pluginManagement {
         includeBuild("plugins")
         gradlePluginPortal()
         google()
+        maven {
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+        }
         mavenCentral()
     }
 }
@@ -39,6 +42,9 @@ dependencyResolutionManagement {
                 includeGroupByRegex("com\\.google\\.firebase.*")
                 includeGroupByRegex("com\\.google\\.android.*")
             }
+        }
+        maven {
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
         }
         mavenCentral()
         maven {

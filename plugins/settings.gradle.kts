@@ -10,6 +10,9 @@ rootProject.name = "SyncMe_plugins"
 
 dependencyResolutionManagement {
     repositories {
+        maven {
+            url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+        }
         mavenCentral()
     }
     versionCatalogs {
