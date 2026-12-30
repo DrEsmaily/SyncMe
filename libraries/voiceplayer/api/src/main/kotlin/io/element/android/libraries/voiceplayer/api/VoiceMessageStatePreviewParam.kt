@@ -42,6 +42,41 @@ open class VoiceMessageStatePreviewParam : PreviewParameterProvider<VoiceMessage
                 progress = 0.2f,
                 time = "30:00",
             ),
+            aVoiceMessageState(
+                VoiceMessageState.ButtonType.Play,
+                progress = 0f,
+                time = "0:24",
+                transcription = VoiceTranscriptionState.Transcribing(
+                    partialText = "در حال تبدیل پیام صوتی…",
+                    progress = 0.45f,
+                ),
+            ),
+            aVoiceMessageState(
+                VoiceMessageState.ButtonType.Play,
+                progress = 0f,
+                time = "0:18",
+                transcription = VoiceTranscriptionState.Expanded(
+                    text = "سلام، امروز ساعت پنج جلسه داریم. لطفاً فایل نهایی را قبلش ارسال کن.",
+                    detectedLanguage = "fa",
+                ),
+            ),
+            aVoiceMessageState(
+                VoiceMessageState.ButtonType.Play,
+                progress = 0f,
+                time = "0:12",
+                transcription = VoiceTranscriptionState.Expanded(
+                    text = "Hey, can you review the release notes before we ship the update today?",
+                    detectedLanguage = "en",
+                ),
+            ),
+            aVoiceMessageState(
+                VoiceMessageState.ButtonType.Play,
+                progress = 0f,
+                time = "0:06",
+                transcription = VoiceTranscriptionState.Failed(
+                    reason = VoiceTranscriptionState.FailureReason.NoSpeech,
+                ),
+            ),
         )
 }
 
@@ -53,6 +88,8 @@ fun aVoiceMessageState(
     isPlaying: Boolean = false,
     playbackSpeed: Float = 1.0f,
     durationMs: Long = 60_000,
+    isTranscriptionAvailable: Boolean = true,
+    transcription: VoiceTranscriptionState = VoiceTranscriptionState.Hidden,
 ) = VoiceMessageState(
     buttonType = buttonType,
     progress = progress,
@@ -61,5 +98,7 @@ fun aVoiceMessageState(
     isPlaying = isPlaying,
     playbackSpeed = playbackSpeed,
     durationMs = durationMs,
+    isTranscriptionAvailable = isTranscriptionAvailable,
+    transcription = transcription,
     eventSink = {},
 )

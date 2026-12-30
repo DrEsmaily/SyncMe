@@ -1,0 +1,35 @@
+{
+  "version": "1",
+  "source": "https://huggingface.co/TelegramMessenger/TinyASR",
+  "license": "Apache-2.0",
+  "files": [
+    {
+      "name": "en-fa.tzf.gz",
+      "extractedName": "en-fa.tzf",
+      "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/en-fa.tzf.gz",
+      "size": 30111631,
+      "sha256": "026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411"
+    },
+    {
+      "name": "silero_vad.onnx.gz",
+      "extractedName": "silero_vad.onnx",
+      "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/silero_vad.onnx.gz",
+      "size": 1936861,
+      "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"
+    },
+    {
+      "name": "tinylid.bin.gz",
+      "extractedName": "tinylid.bin",
+      "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/tinylid.bin.gz",
+      "size": 3877996,
+      "sha256": "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876"
+    },
+    {
+      "name": "tinypar.tpar.gz",
+      "extractedName": "tinypar.tpar",
+      "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/main/models/tinypar.tpar.gz",
+      "size": 714826,
+      "sha256": "cc84c450dd4e4fd84932e09f1e4154cced22ce2026a2e949d26ceeca072a4d50"
+    }
+  ]
+}

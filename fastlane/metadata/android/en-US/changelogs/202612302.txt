@@ -1,0 +1,1 @@
+Adds bundled 100% offline Persian and English voice-to-text transcription for voice messages powered by TinyASR (en-fa) with automatic language detection, live streaming text, RTL/LTR layout, copy button, and zero idle RAM usage.

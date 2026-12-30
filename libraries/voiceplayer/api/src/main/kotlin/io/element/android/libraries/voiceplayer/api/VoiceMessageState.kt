@@ -16,6 +16,8 @@ data class VoiceMessageState(
     val isPlaying: Boolean,
     val playbackSpeed: Float,
     val durationMs: Long,
+    val isTranscriptionAvailable: Boolean,
+    val transcription: VoiceTranscriptionState,
     val eventSink: (event: VoiceMessageEvent) -> Unit,
 ) {
     enum class ButtonType {

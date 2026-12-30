@@ -25,9 +25,19 @@ import extension.environmentOrGradleValue
 import extension.locales
 import extension.setupDependencyInjection
 import extension.testCommonDependencies
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
+import org.gradle.process.ExecOperations
 import org.sonarqube.gradle.SonarResolverTask
 import java.util.Locale
 import java.util.Properties
+import javax.inject.Inject
 
 plugins {
     id("io.element.android-compose-application")
@@ -369,6 +379,48 @@ fun Project.configureLicensesTasks(reportingExtension: ReportingExtension) {
             )
             copyArtifactsTask.dependsOn("licenseeAndroid$capitalizedVariantName")
         }
+    }
+}
+
+abstract class FetchTinyAsrModelsTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val fetchScript: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val manifestFile: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+
+    @get:Inject
+    abstract val execOperations: ExecOperations
+
+    @TaskAction
+    fun fetch() {
+        val script = fetchScript.get().asFile
+        val manifest = manifestFile.get().asFile
+        val outDir = outputDirectory.get().asFile
+        execOperations.exec {
+            commandLine("python3", script.absolutePath, manifest.absolutePath, outDir.absolutePath)
+        }
+    }
+}
+
+val fetchTinyAsrModels = tasks.register<FetchTinyAsrModelsTask>("fetchTinyAsrModels") {
+    description = "Downloads, SHA-256 verifies, and stages TinyASR en-fa model assets into APK assets"
+    fetchScript.set(rootProject.layout.projectDirectory.file("tools/tinyasr/fetch-models.py"))
+    manifestFile.set(rootProject.layout.projectDirectory.file("tools/tinyasr/models-manifest.json"))
+    outputDirectory.set(layout.buildDirectory.dir("generated/tinyasr-assets"))
+}
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            fetchTinyAsrModels,
+            FetchTinyAsrModelsTask::outputDirectory,
+        )
     }
 }
 

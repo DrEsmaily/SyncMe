@@ -22,12 +22,16 @@ import io.element.android.libraries.architecture.runUpdatingState
 import io.element.android.libraries.core.extensions.flatMap
 import io.element.android.libraries.core.extensions.runCatchingExceptions
 import io.element.android.libraries.matrix.api.core.EventId
+import io.element.android.libraries.matrix.api.core.SessionId
 import io.element.android.libraries.ui.utils.time.formatShort
 import io.element.android.libraries.voiceplayer.api.VoiceMessageEvent
 import io.element.android.libraries.voiceplayer.api.VoiceMessageException
 import io.element.android.libraries.voiceplayer.api.VoiceMessageState
+import io.element.android.libraries.voiceplayer.api.VoiceTranscriptionState
+import io.element.android.libraries.voiceplayer.impl.transcription.VoiceTranscriptionService
 import io.element.android.services.analytics.api.AnalyticsService
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -37,10 +41,16 @@ class VoiceMessagePresenter(
     private val sessionCoroutineScope: CoroutineScope,
     private val voicePlayerStore: VoicePlayerStore,
     private val player: VoiceMessagePlayer,
+    private val mediaRepo: VoiceMessageMediaRepo,
+    private val voiceTranscriptionService: VoiceTranscriptionService,
+    private val sessionId: SessionId,
     private val eventId: EventId?,
     private val duration: Duration,
+    private val roomNameProvider: () -> String?,
+    private val roomTopicProvider: () -> String?,
 ) : Presenter<VoiceMessageState> {
     private val play = mutableStateOf<AsyncData<Unit>>(AsyncData.Uninitialized)
+    private val emptyTranscriptionFlow = MutableStateFlow<VoiceTranscriptionState>(VoiceTranscriptionState.Hidden)
 
     @Composable
     override fun present(): VoiceMessageState {
@@ -54,6 +64,14 @@ class VoiceMessagePresenter(
                 duration = null
             )
         )
+        val transcriptionFlow = remember(sessionId, eventId, voiceTranscriptionService) {
+            if (eventId != null) {
+                voiceTranscriptionService.observeState(sessionId, eventId)
+            } else {
+                emptyTranscriptionFlow
+            }
+        }
+        val transcriptionState by transcriptionFlow.collectAsState()
 
         val playbackSpeedIndex by voicePlayerStore.playBackSpeedIndex().collectAsState(0)
 
@@ -127,6 +145,28 @@ class VoiceMessagePresenter(
                         (playbackSpeedIndex + 1) % VoicePlayerConfig.availablePlaybackSpeeds.size
                     )
                 }
+                is VoiceMessageEvent.ToggleTranscription -> {
+                    if (eventId != null) {
+                        voiceTranscriptionService.toggleTranscription(
+                            sessionId = sessionId,
+                            eventId = eventId,
+                            mediaRepo = mediaRepo,
+                            roomName = roomNameProvider(),
+                            roomTopic = roomTopicProvider(),
+                        )
+                    }
+                }
+                is VoiceMessageEvent.RetryTranscription -> {
+                    if (eventId != null) {
+                        voiceTranscriptionService.retryTranscription(
+                            sessionId = sessionId,
+                            eventId = eventId,
+                            mediaRepo = mediaRepo,
+                            roomName = roomNameProvider(),
+                            roomTopic = roomTopicProvider(),
+                        )
+                    }
+                }
             }
         }
 
@@ -138,6 +178,8 @@ class VoiceMessagePresenter(
             isPlaying = playerState.isPlaying,
             playbackSpeed = VoicePlayerConfig.availablePlaybackSpeeds[playbackSpeedIndex],
             durationMs = duration,
+            isTranscriptionAvailable = eventId != null && voiceTranscriptionService.isAvailable,
+            transcription = transcriptionState,
             eventSink = ::handleEvent,
         )
     }
