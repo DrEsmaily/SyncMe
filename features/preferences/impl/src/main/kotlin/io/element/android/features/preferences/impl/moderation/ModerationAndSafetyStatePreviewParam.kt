@@ -15,6 +15,8 @@ open class ModerationAndSafetyStatePreviewParam : PreviewParameterProvider<Moder
     override val values: Sequence<ModerationAndSafetyState>
         get() = sequenceOf(
             aModerationAndSafetyState(),
+            aModerationAndSafetyState(canChangePassword = true),
+            aModerationAndSafetyState(accountManagementUrl = "https://auth.example.org/account"),
             aModerationAndSafetyState(isSharePresenceEnabled = true),
             aModerationAndSafetyState(hideInviteAvatars = true),
             aModerationAndSafetyState(timelineMediaPreviewValue = MediaPreviewValue.Off),
@@ -31,6 +33,8 @@ fun aModerationAndSafetyState(
     setTimelineMediaPreviewAction: AsyncAction<Unit> = AsyncAction.Uninitialized,
     setHideInviteAvatarsAction: AsyncAction<Unit> = AsyncAction.Uninitialized,
     numberOfBlockedUsers: Int = 0,
+    canChangePassword: Boolean = false,
+    accountManagementUrl: String? = null,
     eventSink: (ModerationAndSafetyEvent) -> Unit = {},
 ) = ModerationAndSafetyState(
     isSharePresenceEnabled = isSharePresenceEnabled,
@@ -41,5 +45,7 @@ fun aModerationAndSafetyState(
         setHideInviteAvatarsAction = setHideInviteAvatarsAction
     ),
     numberOfBlockedUsers = numberOfBlockedUsers,
+    canChangePassword = canChangePassword,
+    accountManagementUrl = accountManagementUrl,
     eventSink = eventSink
 )

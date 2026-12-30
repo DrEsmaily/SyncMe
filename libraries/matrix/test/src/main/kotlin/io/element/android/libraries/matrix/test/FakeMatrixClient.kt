@@ -102,7 +102,7 @@ class FakeMatrixClient(
     override val mediaPreviewService: MediaPreviewService = FakeMediaPreviewService(),
     override val roomMembershipObserver: RoomMembershipObserver = RoomMembershipObserver(),
     private val homeserverCapabilitiesProvider: FakeHomeserverCapabilitiesProvider = FakeHomeserverCapabilitiesProvider(),
-    private val accountManagementUrlResult: (AccountManagementAction?) -> Result<String?> = { lambdaError() },
+    private val accountManagementUrlResult: (AccountManagementAction?) -> Result<String?> = { Result.success(null) },
     private val resolveRoomAliasResult: suspend (RoomAlias) -> Result<Optional<ResolvedRoomAlias>> = {
         Result.success(
             Optional.of(ResolvedRoomAlias(A_ROOM_ID, emptyList()))
@@ -114,6 +114,7 @@ class FakeMatrixClient(
     private val getUrlLambda: (String) -> Result<ByteArray> = { lambdaError() },
     private val canDeactivateAccountResult: () -> Boolean = { lambdaError() },
     private val deactivateAccountResult: (String, Boolean) -> Result<Unit> = { _, _ -> lambdaError() },
+    private val changePasswordResult: (String, String, Boolean) -> Result<Unit> = { _, _, _ -> Result.success(Unit) },
     private val currentSlidingSyncVersionLambda: () -> Result<SlidingSyncVersion> = { lambdaError() },
     private val ignoreUserResult: (UserId) -> Result<Unit> = { lambdaError() },
     private val canLinkNewDeviceResult: () -> Result<Boolean> = { lambdaError() },
@@ -244,6 +245,14 @@ class FakeMatrixClient(
 
     override suspend fun deactivateAccount(password: String, eraseData: Boolean): Result<Unit> = simulateLongTask {
         deactivateAccountResult(password, eraseData)
+    }
+
+    override suspend fun changePassword(
+        currentPassword: String,
+        newPassword: String,
+        logoutOtherDevices: Boolean,
+    ): Result<Unit> = simulateLongTask {
+        changePasswordResult(currentPassword, newPassword, logoutOtherDevices)
     }
 
     override suspend fun getUserProfile(): Result<MatrixUser> = simulateLongTask {

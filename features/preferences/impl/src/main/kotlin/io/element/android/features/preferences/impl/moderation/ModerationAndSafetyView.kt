@@ -46,6 +46,8 @@ fun ModerationAndSafetyView(
     state: ModerationAndSafetyState,
     onBackClick: () -> Unit,
     onOpenBlockedUsers: () -> Unit,
+    onChangePasswordClick: () -> Unit,
+    onManageAccountClick: (url: String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val snackbarDispatcher = LocalSnackbarDispatcher.current
@@ -63,6 +65,13 @@ fun ModerationAndSafetyView(
             )
         }
     ) {
+        if (state.showChangePasswordItem) {
+            AccountSection(
+                accountManagementUrl = state.accountManagementUrl,
+                onChangePasswordClick = onChangePasswordClick,
+                onManageAccountClick = onManageAccountClick,
+            )
+        }
         PresenceSection(state)
         InvitesSection(state)
         MediaSection(state)
@@ -72,6 +81,33 @@ fun ModerationAndSafetyView(
                 onOpenBlockedUsers = onOpenBlockedUsers,
             )
         }
+    }
+}
+
+@Composable
+private fun AccountSection(
+    accountManagementUrl: String?,
+    onChangePasswordClick: () -> Unit,
+    onManageAccountClick: (url: String) -> Unit,
+) {
+    PreferenceCategory(
+        title = stringResource(CommonStrings.syncme_moderation_account_heading),
+    ) {
+        ListItem(
+            content = { Text(stringResource(CommonStrings.syncme_change_password_title)) },
+            supportingContent = { Text(stringResource(CommonStrings.syncme_change_password_subtitle)) },
+            leadingContent = ListItemContent.Icon(IconSource.Vector(CompoundIcons.Lock())),
+            trailingContent = accountManagementUrl?.let {
+                ListItemContent.Icon(IconSource.Vector(CompoundIcons.PopOut()))
+            },
+            onClick = {
+                if (accountManagementUrl != null) {
+                    onManageAccountClick(accountManagementUrl)
+                } else {
+                    onChangePasswordClick()
+                }
+            },
+        )
     }
 }
 
@@ -203,5 +239,7 @@ private fun ContentToPreview(state: ModerationAndSafetyState) {
         state = state,
         onBackClick = { },
         onOpenBlockedUsers = { },
+        onChangePasswordClick = { },
+        onManageAccountClick = { },
     )
 }

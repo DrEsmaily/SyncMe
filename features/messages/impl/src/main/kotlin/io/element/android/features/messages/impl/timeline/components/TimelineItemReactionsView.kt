@@ -81,19 +81,21 @@ private fun TimelineItemReactionsView(
             rowSpacing = 5.dp,
             expanded = expanded,
             expandButton = {
-                MessagesReactionButton(
-                    content = MessagesReactionsButtonContent.Text(
-                        text = stringResource(
-                            id = if (expanded) {
-                                R.string.screen_room_timeline_reactions_show_less
-                            } else {
-                                R.string.screen_room_timeline_reactions_show_more
-                            }
-                        )
-                    ),
-                    onClick = onToggleExpandClick,
-                    onLongClick = {}
-                )
+                CompositionLocalProvider(LocalLayoutDirection provides currentLayout) {
+                    MessagesReactionButton(
+                        content = MessagesReactionsButtonContent.Text(
+                            text = stringResource(
+                                id = if (expanded) {
+                                    R.string.screen_room_timeline_reactions_show_less
+                                } else {
+                                    R.string.screen_room_timeline_reactions_show_more
+                                }
+                            )
+                        ),
+                        onClick = onToggleExpandClick,
+                        onLongClick = {}
+                    )
+                }
             },
             addMoreButton = if (userCanSendReaction) {
                 {

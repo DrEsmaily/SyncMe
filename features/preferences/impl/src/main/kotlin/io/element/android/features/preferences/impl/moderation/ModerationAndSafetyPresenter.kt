@@ -13,8 +13,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import dev.zacsweers.metro.Inject
+import io.element.android.features.enterprise.api.SessionEnterpriseService
 import io.element.android.libraries.architecture.Presenter
 import io.element.android.libraries.di.annotations.SessionCoroutineScope
+import io.element.android.libraries.matrix.api.HomeserverCapabilitiesProvider
 import io.element.android.libraries.matrix.api.MatrixClient
 import io.element.android.libraries.preferences.api.store.SessionPreferencesStore
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +27,8 @@ import kotlinx.coroutines.launch
 @Inject
 class ModerationAndSafetyPresenter(
     private val matrixClient: MatrixClient,
+    private val homeserverCapabilities: HomeserverCapabilitiesProvider,
+    private val sessionEnterpriseService: SessionEnterpriseService,
     private val sessionPreferencesStore: SessionPreferencesStore,
     private val mediaPreviewConfigStateStore: MediaPreviewConfigStateStore,
     @SessionCoroutineScope
@@ -44,6 +48,17 @@ class ModerationAndSafetyPresenter(
                 .launchIn(this)
         }
 
+        val canChangePassword by produceState(initialValue = false) {
+            homeserverCapabilities.refresh()
+            value = homeserverCapabilities.canChangePassword().getOrDefault(false)
+        }
+
+        val accountManagementUrl by produceState<String?>(initialValue = null) {
+            value = matrixClient.getAccountManagementUrl(null)
+                .getOrNull()
+                ?.let { sessionEnterpriseService.tweakMasUrl(it) }
+        }
+
         fun handleEvent(event: ModerationAndSafetyEvent) {
             when (event) {
                 is ModerationAndSafetyEvent.SetSharePresenceEnabled -> sessionCoroutineScope.launch {
@@ -58,6 +73,8 @@ class ModerationAndSafetyPresenter(
             isSharePresenceEnabled = isSharePresenceEnabled,
             mediaPreviewConfigState = mediaPreviewConfigState,
             numberOfBlockedUsers = numberOfBlockedUsers,
+            canChangePassword = canChangePassword,
+            accountManagementUrl = accountManagementUrl,
             eventSink = ::handleEvent,
         )
     }

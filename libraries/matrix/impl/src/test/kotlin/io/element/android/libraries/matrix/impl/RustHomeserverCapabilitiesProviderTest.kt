@@ -58,6 +58,22 @@ class RustHomeserverCapabilitiesProviderTest {
         assert(provider.canChangeDisplayName().isFailure)
     }
 
+    @Test
+    fun `canChangePassword returns expected value`() = runTest {
+        val provider = createCapabilitiesProvider(
+            capabilities = FakeFfiHomeserverCapabilities(canChangePassword = { true }),
+        )
+        assertThat(provider.canChangePassword().getOrNull()).isTrue()
+    }
+
+    @Test
+    fun `canChangePassword returns failure when client throws`() = runTest {
+        val provider = createCapabilitiesProvider(
+            capabilities = FakeFfiHomeserverCapabilities(canChangePassword = { throw IllegalStateException("Failed to get password capability") }),
+        )
+        assertThat(provider.canChangePassword().isFailure).isTrue()
+    }
+
     private fun createCapabilitiesProvider(
         capabilities: FakeFfiHomeserverCapabilities = FakeFfiHomeserverCapabilities(),
     ) = RustHomeserverCapabilitiesProvider(capabilities)

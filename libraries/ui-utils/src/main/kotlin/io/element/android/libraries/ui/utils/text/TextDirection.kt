@@ -26,3 +26,21 @@ fun isRtlChar(char: Char): Boolean = when (Character.getDirectionality(char)) {
     Character.DIRECTIONALITY_RIGHT_TO_LEFT_OVERRIDE -> true
     else -> false
 }
+
+/**
+ * Detect whether the first strong Unicode bidirectional character in [text] is RTL.
+ * Iterates full Unicode code points so surrogate-pair emoji are treated as neutral rather than LTR.
+ */
+fun isFirstStrongRtl(text: CharSequence): Boolean {
+    var index = 0
+    while (index < text.length) {
+        val codePoint = Character.codePointAt(text, index)
+        when (Character.getDirectionality(codePoint)) {
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT,
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC -> return true
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT -> return false
+        }
+        index += Character.charCount(codePoint)
+    }
+    return false
+}

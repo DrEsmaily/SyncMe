@@ -11,7 +11,10 @@ data class ModerationAndSafetyState(
     val isSharePresenceEnabled: Boolean,
     val mediaPreviewConfigState: MediaPreviewConfigState,
     val numberOfBlockedUsers: Int,
+    val canChangePassword: Boolean,
+    val accountManagementUrl: String?,
     val eventSink: (ModerationAndSafetyEvent) -> Unit
 ) {
     val showBlockedUsersItem = numberOfBlockedUsers > 0
+    val showChangePasswordItem = canChangePassword || accountManagementUrl != null
 }

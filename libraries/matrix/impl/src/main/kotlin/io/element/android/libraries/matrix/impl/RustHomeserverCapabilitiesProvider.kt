@@ -27,4 +27,8 @@ class RustHomeserverCapabilitiesProvider(
     override suspend fun canChangeAvatarUrl(): Result<Boolean> = withContext(Dispatchers.IO) {
         runCatchingExceptions { homeserverCapabilities.canChangeAvatar() }
     }
+
+    override suspend fun canChangePassword(): Result<Boolean> = withContext(Dispatchers.IO) {
+        runCatchingExceptions { homeserverCapabilities.canChangePassword() }
+    }
 }

@@ -22,7 +22,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import io.element.android.libraries.ui.utils.text.isFirstStrongRtl
 import io.element.android.compound.theme.ElementTheme
 import io.element.android.features.messages.impl.timeline.TimelineEvent
 import io.element.android.features.messages.impl.timeline.di.LocalTimelineItemPresenterFactories
@@ -271,18 +274,26 @@ private fun CaptionView(
     onContentLayoutChange: (ContentAvoidingLayoutData) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val caption = if (LocalInspectionMode.current) {
+    val captionText = if (LocalInspectionMode.current) {
         SpannedString(caption)
     } else {
         formattedCaption ?: SpannedString(caption)
     }
+    val captionDirection = remember(captionText) {
+        if (isFirstStrongRtl(captionText)) {
+            LayoutDirection.Rtl
+        } else {
+            LayoutDirection.Ltr
+        }
+    }
     CompositionLocalProvider(
         LocalContentColor provides ElementTheme.colors.textPrimary,
-        LocalTextStyle provides ElementTheme.typography.fontBodyLgRegular
+        LocalTextStyle provides ElementTheme.typography.fontBodyLgRegular,
+        LocalLayoutDirection provides captionDirection,
     ) {
         EditorStyledText(
             modifier = modifier,
-            text = caption,
+            text = captionText,
             style = ElementRichTextEditorStyle.textStyle(),
             onLinkClickedListener = onLinkClick,
             onLinkLongClickedListener = onLinkLongClick,
