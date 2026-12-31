@@ -38,6 +38,7 @@ import io.element.android.features.preferences.impl.media.MediaSettingsNode
 import io.element.android.features.preferences.impl.moderation.ModerationAndSafetyNode
 import io.element.android.features.preferences.impl.notifications.NotificationSettingsNode
 import io.element.android.features.preferences.impl.notifications.edit.EditDefaultNotificationSettingNode
+import io.element.android.features.preferences.impl.password.ChangePasswordNode
 import io.element.android.features.preferences.impl.root.PreferencesRootNode
 import io.element.android.features.preferences.impl.user.editprofile.EditUserProfileNode
 import io.element.android.libraries.architecture.BackstackView
@@ -129,6 +130,9 @@ class PreferencesFlowNode(
 
         @Parcelize
         data object AccountDeactivation : NavTarget
+
+        @Parcelize
+        data object ChangePassword : NavTarget
 
         @Parcelize
         data object OssLicenses : NavTarget
@@ -238,6 +242,10 @@ class PreferencesFlowNode(
                 val callback = object : ModerationAndSafetyNode.Callback {
                     override fun navigateToBlockedUsers() {
                         backstack.push(NavTarget.BlockedUsers)
+                    }
+
+                    override fun navigateToChangePassword() {
+                        backstack.push(NavTarget.ChangePassword)
                     }
                 }
                 createNode<ModerationAndSafetyNode>(buildContext, listOf(callback))
@@ -379,6 +387,18 @@ class PreferencesFlowNode(
             }
             NavTarget.AccountDeactivation -> {
                 accountDeactivationEntryPoint.createNode(this, buildContext)
+            }
+            NavTarget.ChangePassword -> {
+                val callback = object : ChangePasswordNode.Callback {
+                    override fun onDone() {
+                        if (backstack.canPop()) {
+                            backstack.pop()
+                        } else {
+                            navigateUp()
+                        }
+                    }
+                }
+                createNode<ChangePasswordNode>(buildContext, listOf(callback))
             }
         }
     }

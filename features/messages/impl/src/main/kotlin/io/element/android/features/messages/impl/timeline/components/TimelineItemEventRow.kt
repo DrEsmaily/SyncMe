@@ -91,7 +91,7 @@ import io.element.android.features.messages.impl.timeline.model.event.TimelineIt
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemLocationContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemPollContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemStickerContent
-import io.element.android.features.messages.impl.timeline.model.event.TimelineItemTextContent
+import io.element.android.features.messages.impl.timeline.model.event.TimelineItemTextBasedContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemEventContentWithAttachment
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemVideoContent
 import io.element.android.features.messages.impl.timeline.model.event.TimelineItemVoiceContent
@@ -150,7 +150,7 @@ import io.element.android.libraries.ui.common.layout.ContentAvoidingLayoutData
 import io.element.android.libraries.ui.strings.CommonPlurals
 import io.element.android.libraries.ui.strings.CommonStrings
 import io.element.android.libraries.ui.utils.a11y.isTalkbackActive
-import io.element.android.libraries.ui.utils.text.detect
+import io.element.android.libraries.ui.utils.text.isFirstStrongRtl
 import io.element.android.wysiwyg.link.Link
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
@@ -826,21 +826,21 @@ private fun MessageEventBubbleContent(
         eventSink: (TimelineEvent.TimelineItemEvent) -> Unit,
         modifier: Modifier = Modifier,
         canShrinkContent: Boolean = false,
+        reactionContent: (@Composable () -> Unit)? = null,
         content: @Composable (onContentLayoutChange: (ContentAvoidingLayoutData) -> Unit) -> Unit,
     ) {
         @Suppress("NAME_SHADOWING")
         val content = remember { movableContentOf(content) }
         val originalLayoutDirection = LocalLayoutDirection.current
-        val contentDirection = if (event.content is TimelineItemTextContent) {
-            remember(event.content.body) {
-                when (TextDirection.detect(event.content.body)) {
-                    TextDirection.Ltr, TextDirection.ContentOrLtr -> LayoutDirection.Ltr
-                    TextDirection.Rtl, TextDirection.ContentOrRtl -> LayoutDirection.Rtl
-                    else -> originalLayoutDirection
+        val contentDirection = when (val eventContent = event.content) {
+            is TimelineItemTextBasedContent -> remember(eventContent.body, originalLayoutDirection) {
+                if (isFirstStrongRtl(eventContent.body)) {
+                    LayoutDirection.Rtl
+                } else {
+                    LayoutDirection.Ltr
                 }
             }
-        } else {
-            originalLayoutDirection
+            else -> originalLayoutDirection
         }
         when (timestampPosition) {
             TimestampPosition.Overlay ->
@@ -882,15 +882,33 @@ private fun MessageEventBubbleContent(
                     )
                 }
             }
-            TimestampPosition.Below ->
+            TimestampPosition.Below -> {
+                val contentAlignment = when {
+                    event.content is TimelineItemImageContent || event.content is TimelineItemVideoContent -> Alignment.CenterHorizontally
+                    event.content is TimelineItemTextBasedContent -> if (contentDirection == LayoutDirection.Rtl) AbsoluteAlignment.Right else AbsoluteAlignment.Left
+                    else -> Alignment.Start
+                }
                 Column(
                     modifier.widthIn(min = MIN_BUBBLE_WIDTH),
-                    horizontalAlignment = if (event.content is TimelineItemImageContent || event.content is TimelineItemVideoContent) {
-                        Alignment.CenterHorizontally
-                    } else Alignment.Start,
+                    horizontalAlignment = Alignment.Start,
                 ) {
-                    CompositionLocalProvider(LocalLayoutDirection provides contentDirection) {
-                        content {}
+                    Box(
+                        modifier = Modifier.align(contentAlignment),
+                    ) {
+                        CompositionLocalProvider(LocalLayoutDirection provides contentDirection) {
+                            content {}
+                        }
+                    }
+                    if (reactionContent != null) {
+                        CompositionLocalProvider(LocalLayoutDirection provides baseLayoutDirection) {
+                            Box(
+                                modifier = Modifier.align(if (event.isMine) AbsoluteAlignment.Left else AbsoluteAlignment.Right),
+                            ) {
+                                // TimelineItemReactionsLayout measures to its actual row width
+                                // and wraps only when the bubble's max width is reached.
+                                reactionContent.invoke()
+                            }
+                        }
                     }
                     CompositionLocalProvider(LocalLayoutDirection provides originalLayoutDirection) {
                         TimelineEventTimestampView(
@@ -903,6 +921,7 @@ private fun MessageEventBubbleContent(
                         )
                     }
                 }
+            }
             TimestampPosition.Hidden -> Box(modifier) { content {} }
         }
     }
@@ -950,13 +969,14 @@ private fun MessageEventBubbleContent(
                 timestampPosition = timestampPosition,
                 eventSink = eventSink,
                 canShrinkContent = canShrinkContent,
+                reactionContent = if (timestampPosition == TimestampPosition.Below) reactionContent else null,
                 modifier = timestampLayoutModifier.semantics(mergeDescendants = false) {
                     isTraversalGroup = true
                     traversalIndex = -1f
                 },
                 content = { onContentLayoutChange ->
-                    if (reactionContent == null) {
-                        // Keep the original lightweight layout for the common case.
+                    if (timestampPosition == TimestampPosition.Below || reactionContent == null) {
+                        // Reactions for Below mode are placed directly inside the outer bubble-width Column.
                         eventContentView(contentModifier, onContentLayoutChange)
                     } else {
                         val reactionAlignment = if (event.isMine) AbsoluteAlignment.Left else AbsoluteAlignment.Right
@@ -1021,11 +1041,13 @@ private fun MessageEventBubbleContent(
                 )
             }
         }
-        if (inReplyToDetails != null) {
+        if (inReplyToDetails != null || showThreadDecoration) {
             // Use SubComposeLayout only if necessary as it can have consequences on the performance.
-            EqualWidthColumn(spacing = 8.dp) {
+            EqualWidthColumn(modifier = modifier, spacing = 8.dp) {
                 threadDecoration()
-                inReplyTo(inReplyToDetails)
+                if (inReplyToDetails != null) {
+                    inReplyTo(inReplyToDetails)
+                }
                 contentWithTimestamp()
             }
         } else {

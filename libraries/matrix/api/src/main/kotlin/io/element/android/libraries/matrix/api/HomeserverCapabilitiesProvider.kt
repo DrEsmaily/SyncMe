@@ -29,4 +29,9 @@ interface HomeserverCapabilitiesProvider {
      * Indicates whether the homeserver allows the user to change their avatar URL.
      */
     suspend fun canChangeAvatarUrl(): Result<Boolean>
+
+    /**
+     * Indicates whether the homeserver allows the user to change their password.
+     */
+    suspend fun canChangePassword(): Result<Boolean>
 }

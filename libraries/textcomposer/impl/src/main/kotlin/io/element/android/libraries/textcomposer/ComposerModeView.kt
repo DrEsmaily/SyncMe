@@ -145,8 +145,9 @@ private fun ReplyToModeView(
 
     val contentHasErrors = currentValidationState.hasError()
 
-    Box(
-        modifier
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
             .clip(shape)
             .background(
                 color = if (contentHasErrors) ElementTheme.colors.bgCriticalSubtle else ElementTheme.colors.bgCanvasDefault,
@@ -157,35 +158,44 @@ private fun ReplyToModeView(
                 color = if (contentHasErrors) ElementTheme.colors.borderCriticalSubtle else ElementTheme.colors.separatorPrimary,
                 shape = shape,
             )
-            .padding(4.dp)
+            .padding(4.dp),
+        verticalAlignment = Alignment.Top,
     ) {
         // Larger density DPI and font scale means less space to display the content, so we limit it to 1 line to avoid overflow issues
         val currentDensity = LocalDensity.current
         val hasLowResolution = currentDensity.density * currentDensity.fontScale >= MAX_SCALING_VALUE
         val maxReplyContentLines = if (hasLowResolution) 1 else 2
 
-        InReplyToView(
-            inReplyTo = replyToDetails,
-            hideImage = hideImage,
-            contentValidationValue = currentValidationState,
-            maxLines = maxReplyContentLines,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Icon(
-            imageVector = CompoundIcons.Close(),
-            contentDescription = stringResource(CommonStrings.action_close),
-            tint = if (contentHasErrors) ElementTheme.colors.iconCriticalPrimary else ElementTheme.colors.iconSecondary,
+        Box(
+            modifier = Modifier.weight(1f),
+            propagateMinConstraints = true,
+        ) {
+            InReplyToView(
+                inReplyTo = replyToDetails,
+                hideImage = hideImage,
+                contentValidationValue = currentValidationState,
+                maxLines = maxReplyContentLines,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Box(
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(end = 4.dp, top = 4.dp, start = 8.dp, bottom = 16.dp)
-                .size(16.dp)
                 .clickable(
                     enabled = true,
                     onClick = onResetComposerMode,
                     interactionSource = remember { MutableInteractionSource() },
-                    indication = ripple(bounded = false)
-                ),
-        )
+                    indication = ripple(bounded = false),
+                )
+                .padding(top = 4.dp, end = 4.dp, start = 6.dp, bottom = 12.dp),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Icon(
+                imageVector = CompoundIcons.Close(),
+                contentDescription = stringResource(CommonStrings.action_close),
+                tint = if (contentHasErrors) ElementTheme.colors.iconCriticalPrimary else ElementTheme.colors.iconSecondary,
+                modifier = Modifier.size(16.dp),
+            )
+        }
     }
 }
 

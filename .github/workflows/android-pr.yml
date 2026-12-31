@@ -46,11 +46,12 @@ jobs:
           :libraries:matrix:api:testDebugUnitTest
           :libraries:matrix:impl:testDebugUnitTest --tests "io.element.android.libraries.matrix.impl.user.*" --tests "io.element.android.libraries.matrix.impl.diagnostics.*" --tests "io.element.android.libraries.matrix.impl.auth.*" --tests "io.element.android.libraries.matrix.impl.RustMatrixClient*"
           :libraries:matrixui:testDebugUnitTest --tests "io.element.android.libraries.matrix.ui.presence.*" --tests "io.element.android.libraries.matrix.ui.messages.reply.*"
+          :libraries:textcomposer:impl:testDebugUnitTest --tests "io.element.android.libraries.textcomposer.ReplyToModeViewTest"
           :libraries:preferences:impl:testDebugUnitTest --tests "io.element.android.libraries.preferences.impl.store.DefaultAppPreferencesStoreTest"
           :features:share:impl:testDebugUnitTest
           :features:lockscreen:impl:testDebugUnitTest
           :features:home:impl:testDebugUnitTest --tests "io.element.android.features.home.impl.filters.*" --tests "io.element.android.features.home.impl.components.*" --tests "io.element.android.features.home.impl.roomlist.RoomListPresenterTest"
-          :features:preferences:impl:testDebugUnitTest --tests "io.element.android.features.preferences.impl.updates.*"
+          :features:preferences:impl:testDebugUnitTest --tests "io.element.android.features.preferences.impl.updates.*" --tests "io.element.android.features.preferences.impl.moderation.*" --tests "io.element.android.features.preferences.impl.password.*"
           :features:roomdetails:impl:testDebugUnitTest --tests "io.element.android.features.roomdetails.impl.RoomDetailsPresenterTest"
           :features:messages:impl:testDebugUnitTest --tests "io.element.android.features.messages.impl.timeline.components.*" --tests "io.element.android.features.messages.impl.attachments.AttachmentsPreviewPresenterTest"
           --no-daemon --no-configuration-cache --max-workers=2

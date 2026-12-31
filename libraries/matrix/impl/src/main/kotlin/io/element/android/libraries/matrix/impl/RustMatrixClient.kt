@@ -899,6 +899,27 @@ class RustMatrixClient(
         }
     }
 
+    private val passwordChangeService by lazy {
+        io.element.android.libraries.matrix.impl.user.RustPasswordChangeService(
+            homeserver = homeserverUrl,
+            sessionId = sessionId,
+            sessionStore = sessionStore,
+            httpClient = okHttpClient,
+        )
+    }
+
+    override suspend fun changePassword(
+        currentPassword: String,
+        newPassword: String,
+        logoutOtherDevices: Boolean,
+    ): Result<Unit> = withContext(sessionDispatcher) {
+        passwordChangeService.changePassword(
+            currentPassword = currentPassword,
+            newPassword = newPassword,
+            logoutOtherDevices = logoutOtherDevices,
+        )
+    }
+
     override suspend fun getAccountManagementUrl(action: AccountManagementAction?): Result<String?> = withContext(sessionDispatcher) {
         val rustAction = action?.toRustAction()
         runCatchingExceptions {

@@ -172,18 +172,69 @@ class ModerationAndSafetyViewTest : RobolectricTest() {
         )
         onNodeWithText(activity!!.getString(CommonStrings.common_blocked_users)).assertDoesNotExist()
     }
+
+    @Test
+    fun `clicking Change password invokes native callback when accountManagementUrl is null`() = runAndroidComposeUiTest {
+        val eventsRecorder = EventsRecorder<ModerationAndSafetyEvent>(expectEvents = false)
+        ensureCalledOnce { callback ->
+            setModerationAndSafetyView(
+                state = aModerationAndSafetyState(
+                    canChangePassword = true,
+                    accountManagementUrl = null,
+                    eventSink = eventsRecorder,
+                ),
+                onChangePasswordClick = callback,
+            )
+            val text = activity!!.getString(CommonStrings.syncme_change_password_title)
+            onNode(hasText(text) and hasClickAction()).performScrollTo().performClick()
+        }
+    }
+
+    @Test
+    fun `clicking Change password opens account management url when present`() = runAndroidComposeUiTest {
+        val eventsRecorder = EventsRecorder<ModerationAndSafetyEvent>(expectEvents = false)
+        var capturedUrl: String? = null
+        setModerationAndSafetyView(
+            state = aModerationAndSafetyState(
+                canChangePassword = false,
+                accountManagementUrl = "https://auth.example.org/account",
+                eventSink = eventsRecorder,
+            ),
+            onManageAccountClick = { capturedUrl = it },
+        )
+        val text = activity!!.getString(CommonStrings.syncme_change_password_title)
+        onNode(hasText(text) and hasClickAction()).performScrollTo().performClick()
+        assert(capturedUrl == "https://auth.example.org/account")
+    }
+
+    @Test
+    fun `when both canChangePassword and accountManagementUrl are unavailable, Account section is hidden`() = runAndroidComposeUiTest {
+        val eventsRecorder = EventsRecorder<ModerationAndSafetyEvent>(expectEvents = false)
+        setModerationAndSafetyView(
+            state = aModerationAndSafetyState(
+                canChangePassword = false,
+                accountManagementUrl = null,
+                eventSink = eventsRecorder,
+            ),
+        )
+        onNodeWithText(activity!!.getString(CommonStrings.syncme_change_password_title)).assertDoesNotExist()
+    }
 }
 
 private fun AndroidComposeUiTest<ComponentActivity>.setModerationAndSafetyView(
     state: ModerationAndSafetyState,
     onBackClick: () -> Unit = EnsureNeverCalled(),
     onOpenBlockedUsers: () -> Unit = EnsureNeverCalled(),
+    onChangePasswordClick: () -> Unit = EnsureNeverCalled(),
+    onManageAccountClick: (String) -> Unit = { error("Unexpected call with $it") },
 ) {
     setContent {
         ModerationAndSafetyView(
             state = state,
             onBackClick = onBackClick,
             onOpenBlockedUsers = onOpenBlockedUsers,
+            onChangePasswordClick = onChangePasswordClick,
+            onManageAccountClick = onManageAccountClick,
         )
     }
 }

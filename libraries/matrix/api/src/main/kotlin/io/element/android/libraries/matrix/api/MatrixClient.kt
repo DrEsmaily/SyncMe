@@ -437,6 +437,16 @@ interface MatrixClient : ClientUrlContentFetcher {
     suspend fun deactivateAccount(password: String, eraseData: Boolean): Result<Unit>
 
     /**
+     * Changes the account password via the Matrix Client-Server API (`POST /_matrix/client/v3/account/password`)
+     * using `m.login.password` User-Interactive Authentication when requested by the homeserver.
+     */
+    suspend fun changePassword(
+        currentPassword: String,
+        newPassword: String,
+        logoutOtherDevices: Boolean,
+    ): Result<Unit>
+
+    /**
      * Whether the homeserver supports reporting a whole room, rather than individual events.
      * Returns `false` if the capability cannot be determined.
      */

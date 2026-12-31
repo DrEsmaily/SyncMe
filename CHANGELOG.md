@@ -3,6 +3,15 @@
 All notable changes to **SyncMe for Android** are documented in this file.
 Official signed ARM64 packages and exact build-source archives are published on [GitHub Releases](https://github.com/DrEsmaily/SyncMe/releases).
 
+## [1.5.12] - Build 294 (2026-12-30)
+
+### Added
+- **In-app Change password (`Settings → Moderation & safety → Account`):** Add native Matrix password change via `POST /_matrix/client/v3/account/password` supporting `m.login.password` and `m.login.dummy` User-Interactive Authentication, Custom Root CA TLS configuration (with cleared interceptors and disabled redirects), live `PasswordStrengthEstimator` feedback, mismatch/same-as-current validation, optional sign-out of other devices (defaulting to off for E2EE safety), token-refresh retry on `M_UNKNOWN_TOKEN`, and Chrome Custom Tab fallback when the homeserver exposes an OIDC/MAS account management URL.
+
+### Fixed
+- **Reply quote close button overlap:** Replace the overlaid `Box` in `ComposerModeView.ReplyToModeView` with a `Row` giving `InReplyToView` `weight(1f)` so the close icon never covers sender names or text in RTL or LTR layouts.
+- **Reaction, RTL text, caption, and thread alignment:** Render reactions in the full bubble-width `TimestampPosition.Below` column aligned strictly to the message ownership edge (`AbsoluteAlignment.Left` outgoing, `AbsoluteAlignment.Right` incoming) across replies, narrow media, `MIN_BUBBLE_WIDTH`, and threads; widen `EqualWidthColumn` for thread responses without `inReplyTo`; preserve app layout direction on reaction `Show more`/`Show less` buttons; and add Unicode code-point-aware `isFirstStrongRtl` detection so emoji-prefixed Persian messages and captions align right instead of treating UTF-16 surrogates as LTR.
+
 ## [1.5.11] - Build 293 (2026-12-30)
 
 ### Added

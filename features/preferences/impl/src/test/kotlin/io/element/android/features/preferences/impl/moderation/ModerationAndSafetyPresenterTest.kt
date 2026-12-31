@@ -8,10 +8,14 @@
 package io.element.android.features.preferences.impl.moderation
 
 import com.google.common.truth.Truth.assertThat
+import io.element.android.features.enterprise.api.SessionEnterpriseService
+import io.element.android.features.enterprise.test.FakeSessionEnterpriseService
 import io.element.android.libraries.architecture.AsyncAction
+import io.element.android.libraries.matrix.api.HomeserverCapabilitiesProvider
 import io.element.android.libraries.matrix.api.media.MediaPreviewValue
 import io.element.android.libraries.matrix.test.A_USER_ID
 import io.element.android.libraries.matrix.test.A_USER_ID_2
+import io.element.android.libraries.matrix.test.FakeHomeserverCapabilitiesProvider
 import io.element.android.libraries.matrix.test.FakeMatrixClient
 import io.element.android.libraries.preferences.test.InMemorySessionPreferencesStore
 import io.element.android.tests.testutils.WarmUpRule
@@ -30,7 +34,9 @@ class ModerationAndSafetyPresenterTest {
 
     @Test
     fun `present - initial state`() = runTest {
-        createModerationAndSafetyPresenter().test {
+        createModerationAndSafetyPresenter(
+            homeserverCapabilities = FakeHomeserverCapabilitiesProvider(canChangePassword = { Result.success(false) }),
+        ).test {
             with(awaitItem()) {
                 assertThat(isSharePresenceEnabled).isTrue()
                 assertThat(mediaPreviewConfigState.hideInviteAvatars).isFalse()
@@ -39,7 +45,37 @@ class ModerationAndSafetyPresenterTest {
                 assertThat(mediaPreviewConfigState.setTimelineMediaPreviewAction).isEqualTo(AsyncAction.Uninitialized)
                 assertThat(numberOfBlockedUsers).isEqualTo(0)
                 assertThat(showBlockedUsersItem).isFalse()
+                assertThat(canChangePassword).isFalse()
+                assertThat(accountManagementUrl).isNull()
+                assertThat(showChangePasswordItem).isFalse()
             }
+        }
+    }
+
+    @Test
+    fun `present - canChangePassword enables Account Change password item`() = runTest {
+        createModerationAndSafetyPresenter(
+            homeserverCapabilities = FakeHomeserverCapabilitiesProvider(canChangePassword = { Result.success(true) }),
+        ).test {
+            val state = consumeItemsUntilPredicate { it.canChangePassword }.last()
+            assertThat(state.showChangePasswordItem).isTrue()
+            assertThat(state.accountManagementUrl).isNull()
+            cancelAndIgnoreRemainingEvents()
+        }
+    }
+
+    @Test
+    fun `present - accountManagementUrl enables Change password item even when legacy capability is false`() = runTest {
+        createModerationAndSafetyPresenter(
+            matrixClient = FakeMatrixClient(
+                accountManagementUrlResult = { Result.success("https://auth.example.org/account") },
+            ),
+            homeserverCapabilities = FakeHomeserverCapabilitiesProvider(canChangePassword = { Result.success(false) }),
+        ).test {
+            val state = consumeItemsUntilPredicate { it.accountManagementUrl != null }.last()
+            assertThat(state.accountManagementUrl).isEqualTo("https://auth.example.org/account")
+            assertThat(state.showChangePasswordItem).isTrue()
+            cancelAndIgnoreRemainingEvents()
         }
     }
 
@@ -63,13 +99,14 @@ class ModerationAndSafetyPresenterTest {
                 assertThat(isSharePresenceEnabled).isTrue()
                 eventSink(ModerationAndSafetyEvent.SetSharePresenceEnabled(false))
             }
-            with(awaitItem()) {
+            with(consumeItemsUntilPredicate { !it.isSharePresenceEnabled }.last()) {
                 assertThat(isSharePresenceEnabled).isFalse()
                 eventSink(ModerationAndSafetyEvent.SetSharePresenceEnabled(true))
             }
-            with(awaitItem()) {
+            with(consumeItemsUntilPredicate { it.isSharePresenceEnabled }.last()) {
                 assertThat(isSharePresenceEnabled).isTrue()
             }
+            cancelAndIgnoreRemainingEvents()
         }
     }
 
@@ -81,13 +118,14 @@ class ModerationAndSafetyPresenterTest {
                 assertThat(mediaPreviewConfigState.hideInviteAvatars).isFalse()
                 eventSink(ModerationAndSafetyEvent.SetHideInviteAvatars(true))
             }
-            with(awaitItem()) {
+            with(consumeItemsUntilPredicate { it.mediaPreviewConfigState.hideInviteAvatars }.last()) {
                 assertThat(mediaPreviewConfigState.hideInviteAvatars).isTrue()
                 eventSink(ModerationAndSafetyEvent.SetHideInviteAvatars(false))
             }
-            with(awaitItem()) {
+            with(consumeItemsUntilPredicate { !it.mediaPreviewConfigState.hideInviteAvatars }.last()) {
                 assertThat(mediaPreviewConfigState.hideInviteAvatars).isFalse()
             }
+            cancelAndIgnoreRemainingEvents()
         }
         assertThat(mediaPreviewStore.getSetHideInviteAvatarsEvents()).isEqualTo(listOf(true, false))
     }
@@ -100,13 +138,14 @@ class ModerationAndSafetyPresenterTest {
                 assertThat(mediaPreviewConfigState.timelineMediaPreviewValue).isEqualTo(MediaPreviewValue.On)
                 eventSink(ModerationAndSafetyEvent.SetTimelineMediaPreviewValue(MediaPreviewValue.Off))
             }
-            with(awaitItem()) {
+            with(consumeItemsUntilPredicate { it.mediaPreviewConfigState.timelineMediaPreviewValue == MediaPreviewValue.Off }.last()) {
                 assertThat(mediaPreviewConfigState.timelineMediaPreviewValue).isEqualTo(MediaPreviewValue.Off)
                 eventSink(ModerationAndSafetyEvent.SetTimelineMediaPreviewValue(MediaPreviewValue.Private))
             }
-            with(awaitItem()) {
+            with(consumeItemsUntilPredicate { it.mediaPreviewConfigState.timelineMediaPreviewValue == MediaPreviewValue.Private }.last()) {
                 assertThat(mediaPreviewConfigState.timelineMediaPreviewValue).isEqualTo(MediaPreviewValue.Private)
             }
+            cancelAndIgnoreRemainingEvents()
         }
         assertThat(mediaPreviewStore.getSetTimelineMediaPreviewValueEvents()).isEqualTo(
             listOf(MediaPreviewValue.Off, MediaPreviewValue.Private)
@@ -124,6 +163,7 @@ class ModerationAndSafetyPresenterTest {
                 assertThat(mediaPreviewConfigState.hideInviteAvatars).isTrue()
                 assertThat(mediaPreviewConfigState.timelineMediaPreviewValue).isEqualTo(MediaPreviewValue.Private)
             }
+            cancelAndIgnoreRemainingEvents()
         }
     }
 
@@ -138,15 +178,20 @@ class ModerationAndSafetyPresenterTest {
                 assertThat(mediaPreviewConfigState.setHideInviteAvatarsAction).isEqualTo(AsyncAction.Loading)
                 assertThat(mediaPreviewConfigState.setTimelineMediaPreviewAction).isEqualTo(AsyncAction.Success(Unit))
             }
+            cancelAndIgnoreRemainingEvents()
         }
     }
 
     private fun CoroutineScope.createModerationAndSafetyPresenter(
         matrixClient: FakeMatrixClient = FakeMatrixClient(),
+        homeserverCapabilities: HomeserverCapabilitiesProvider = FakeHomeserverCapabilitiesProvider(canChangePassword = { Result.success(false) }),
+        sessionEnterpriseService: SessionEnterpriseService = FakeSessionEnterpriseService(tweakMasUrlResult = { it }),
         sessionPreferencesStore: InMemorySessionPreferencesStore = InMemorySessionPreferencesStore(),
         mediaPreviewConfigStateStore: MediaPreviewConfigStateStore = FakeMediaPreviewConfigStateStore(),
     ) = ModerationAndSafetyPresenter(
         matrixClient = matrixClient,
+        homeserverCapabilities = homeserverCapabilities,
+        sessionEnterpriseService = sessionEnterpriseService,
         sessionPreferencesStore = sessionPreferencesStore,
         mediaPreviewConfigStateStore = mediaPreviewConfigStateStore,
         sessionCoroutineScope = this,

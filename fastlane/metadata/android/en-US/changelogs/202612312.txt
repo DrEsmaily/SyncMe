@@ -1,0 +1,1 @@
+Fixes reply quote close button overlap, aligns reactions and RTL text/captions across replied messages, narrow media, and threads (including emoji-prefixed Persian messages), and adds native Change password under Settings -> Moderation & safety -> Account with password strength feedback, optional sign-out of other devices, and OIDC/MAS fallback.
